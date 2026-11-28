@@ -437,7 +437,7 @@ mdui-top-app-bar {
 
 .settings-tabs mdui-tab-panel {
   padding-top: 12px;
-  min-height: 229px; /* tallest tab is 操作 (229px) with the gamepad block */
+  min-height: 283px; /* tallest tab is 显示 (283px) with the model selector */
   box-sizing: border-box;
 }
 

@@ -123,6 +123,17 @@
 
     <mdui-tab-panel slot="panel" value="display">
       <div class="field">
+        <span class="field-label">硬件型号</span>
+        <mdui-select id="model-select" value="auto">
+          <mdui-menu-item value="auto">自动（按卡带）</mdui-menu-item>
+          <mdui-menu-item value="dmg">DMG（初代）</mdui-menu-item>
+          <mdui-menu-item value="mgb">MGB（Pocket）</mdui-menu-item>
+          <mdui-menu-item value="sgb">SGB（Super Game Boy）</mdui-menu-item>
+          <mdui-menu-item value="cgb">CGB（Color）</mdui-menu-item>
+          <mdui-menu-item value="agb">AGB（GBA 的 GB 模式）</mdui-menu-item>
+        </mdui-select>
+      </div>
+      <div class="field">
         <span class="field-label">画面色调</span>
         <mdui-select id="theme-select" value="dmg">
           <mdui-menu-item value="dmg">DMG 绿</mdui-menu-item>

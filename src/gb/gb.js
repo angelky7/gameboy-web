@@ -27,12 +27,13 @@ export class GameBoy {
   reset() {
     this.bus.reset();
     this.cpu.reset();
-    if (this.bus.cgbMode) this.cpu.setCgbPostBoot();
+    this.cpu.applyBootState(this.bus.model.boot);
     this.frameCount = 0;
     this.bus.ppu.frameReady = false;
   }
 
   get cart() { return this.bus.cart; }
+  get model() { return this.bus.model; }
   get framebuffer() { return this.bus.ppu.framebuffer; }
   get width() { return SCREEN_W; }
   get height() { return SCREEN_H; }

@@ -578,6 +578,21 @@ async function main() {
     hasSwap: !!document.getElementById('gp-swap'),
   })`);
 
+  ui.model = await cdp.evaluate(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const before = document.getElementById('hud-mode').textContent;
+    const select = document.getElementById('model-select');
+    select.value = 'mgb';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(1600);
+    const after = document.getElementById('hud-mode').textContent;
+    const cgbWhileMgb = !!(window.__gb && window.__gb.bus.cgbMode);
+    select.value = 'auto';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(1600);
+    return { before, after, cgbWhileMgb, restored: document.getElementById('hud-mode').textContent };
+  })()`);
+
   ui.scrollLock = await cdp.evaluate(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     document.getElementById('btn-settings').click();

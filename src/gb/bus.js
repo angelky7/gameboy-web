@@ -5,11 +5,13 @@ import { PPU } from './ppu.js';
 import { APU } from './apu.js';
 import { Timer } from './timer.js';
 import { Joypad } from './joypad.js';
+import { resolveModel, isColourModel } from './models.js';
 
 export class Bus {
   constructor(romBytes, options = {}) {
     this.cart = new Cart(romBytes, options);
-    this.cgbMode = options.cgb !== undefined ? !!options.cgb : this.cart.isCgb;
+    this.model = resolveModel(options.model, this.cart);
+    this.cgbMode = isColourModel(this.model);
     this.doubleSpeed = false;
     this.speedSwitchArmed = false;
     this.speedAcc = 0;
@@ -64,9 +66,10 @@ export class Bus {
   initPostBootIO() {
     const io = this.io;
     const cgb = this.cgbMode;
-    io[0x00] = 0xcf;
+    const sgb = this.model.key === 'sgb';
+    io[0x00] = cgb || sgb ? 0xc7 : 0xcf;
     io[0x01] = 0x00;
-    io[0x02] = 0x7e;
+    io[0x02] = cgb ? 0x7f : 0x7e;
     io[0x04] = 0xab;
     io[0x05] = 0x00;
     io[0x06] = 0x00;
@@ -86,7 +89,7 @@ export class Bus {
     io[0x43] = 0x00;
     io[0x44] = 0x00;
     io[0x45] = 0x00;
-    io[0x46] = 0xff;
+    io[0x46] = cgb ? 0x00 : 0xff;
     io[0x47] = 0xfc;
     io[0x48] = 0xff;
     io[0x49] = 0xff;
