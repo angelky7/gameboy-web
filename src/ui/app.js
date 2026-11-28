@@ -400,6 +400,7 @@ async function loadRom(arrayBuffer, name, options = {}) {
 
   showOverlay(false);
   setSideOpen(false);
+  els.screenHost.classList.add('running');
   renderRomInfo(arrayBuffer.byteLength);
   setControlsEnabled(true);
   els.btnPause.textContent = '暂停';
@@ -451,6 +452,7 @@ async function ejectRom() {
   gb = null;
   romHash = '';
   romName = '';
+  els.screenHost.classList.remove('running');
   els.hudTitle.textContent = '未载入 ROM';
   els.hudMode.textContent = '—';
   els.hudFps.textContent = '0 fps';
@@ -948,7 +950,21 @@ function fitScreen() {
   scale = Math.max(1, Math.min(scale, 8));
   els.screenHost.style.width = `${160 * scale}px`;
   els.screenHost.style.height = `${144 * scale}px`;
+  updatePixelScale();
 }
+
+// The LCD mask needs the real rendered size of one emulated pixel: an integer
+// zoom makes it exact, and fullscreen (arbitrary stretch) still lines up.
+function updatePixelScale() {
+  const rect = els.screen.getBoundingClientRect();
+  if (rect.width > 0) {
+    els.screenHost.style.setProperty('--gb-pixel-scale', `${(rect.width / 160).toFixed(4)}px`);
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  requestAnimationFrame(updatePixelScale);
+});
 
 function setSideOpen(open) {
   document.body.classList.toggle('side-open', !!open);
