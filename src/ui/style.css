@@ -421,29 +421,41 @@ mdui-top-app-bar {
   cursor: pointer;
 }
 
+.gp-status {
+  margin: 0;
+  font-size: var(--mdui-typescale-body-small-size);
+  color: rgb(var(--mdui-color-on-surface-variant));
+}
+
 /* ---------- settings tabs ---------- */
 .settings-tabs {
-  width: 100%;
+  /* Fixed width and per-tab min-height: switching tabs must not resize the
+     dialog in either direction. */
+  width: 380px;
+  max-width: 76vw;
 }
 
 .settings-tabs mdui-tab-panel {
   padding-top: 12px;
+  min-height: 229px; /* tallest tab is 操作 (229px) with the gamepad block */
+  box-sizing: border-box;
 }
 
 .keybind-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 14px;
+  margin-bottom: 6px;
 }
 
 .kb-row {
   display: grid;
-  grid-template-columns: 52px 1fr auto;
+  grid-template-columns: 34px 1fr auto;
   align-items: center;
-  gap: 8px;
-  padding: 3px 6px;
+  gap: 4px;
+  padding: 0 4px;
   border-radius: 8px;
+  min-height: 28px;
 }
 
 .kb-row.capturing {
@@ -463,9 +475,49 @@ mdui-top-app-bar {
 }
 
 .kb-edit {
-  font-size: 12px;
-  padding: 0 10px;
-  min-height: 28px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--mdui-color-primary));
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kb-edit:hover {
+  background: rgba(var(--mdui-color-primary), 0.08);
+}
+
+.kb-edit:focus-visible {
+  outline: 2px solid rgb(var(--mdui-color-primary));
+  outline-offset: 1px;
+}
+
+.kb-reset {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--mdui-color-primary));
+  font: inherit;
+  font-size: 12.5px;
+  padding: 6px 8px;
+  margin: 2px 0 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.kb-reset:hover {
+  background: rgba(var(--mdui-color-primary), 0.08);
+}
+
+.kb-hint {
+  margin: 0;
+  font-size: var(--mdui-typescale-label-small-size);
+  line-height: 1.4;
 }
 
 /* ---------- keyboard list ---------- */
@@ -497,24 +549,15 @@ mdui-top-app-bar {
 .dialog-body p { margin: 0 0 10px; }
 .dialog-body ul { margin: 0 0 10px; padding-left: 20px; }
 .dialog-body li { margin: 4px 0; }
-
-/* ---------- footer ---------- */
-.footer {
-  max-width: 1180px;
-  margin: 10px auto 0;
-  padding: 16px 20px 40px;
-  border-top: 1px solid rgba(var(--mdui-color-outline-variant), 0.6);
-  font-size: var(--mdui-typescale-body-small-size);
-  color: rgb(var(--mdui-color-on-surface-variant));
-}
-
-.footer p { margin: 0 0 6px; }
-.footer strong { color: rgb(var(--mdui-color-on-surface)); }
-.footer a {
+.dialog-body a {
   color: rgb(var(--mdui-color-primary));
   text-decoration: none;
 }
-.footer a:hover { text-decoration: underline; }
+.dialog-body a:hover { text-decoration: underline; }
+.help-meta {
+  margin-top: 14px !important;
+  font-size: var(--mdui-typescale-body-small-size);
+}
 
 /* ---------- fullscreen ---------- */
 .screen-host:fullscreen {
@@ -572,10 +615,6 @@ mdui-top-app-bar {
   }
 
   .hud {
-    display: none;
-  }
-
-  .footer {
     display: none;
   }
 

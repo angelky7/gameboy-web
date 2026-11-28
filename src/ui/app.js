@@ -3,6 +3,7 @@
 // No ROM data lives here; the user always supplies the file.
 
 import { GameBoy } from '../gb/gb.js';
+import { mergePads, padLabel } from './gamepad.js';
 
 const md = window.mdui;
 if (!md) {
@@ -46,7 +47,7 @@ const DEFAULT_BINDINGS = {
 };
 const CODE_LABELS = {
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
-  ShiftLeft: 'Shift L', ShiftRight: 'Shift R',
+  ShiftLeft: '⇧L', ShiftRight: '⇧R',
   ControlLeft: 'Ctrl L', ControlRight: 'Ctrl R',
   AltLeft: 'Alt L', AltRight: 'Alt R',
   Space: '空格', Enter: 'Enter', Tab: 'Tab',
@@ -104,9 +105,9 @@ function renderBindings() {
       keys.appendChild(kbd);
     }
 
-    const edit = document.createElement('mdui-button');
+    const edit = document.createElement('button');
+    edit.type = 'button';
     edit.className = 'kb-edit';
-    edit.setAttribute('variant', 'text');
     edit.textContent = capturingAction === action ? '按键…' : '改';
     edit.setAttribute('aria-label', `修改${ACTION_LABELS[action]}的按键`);
     edit.addEventListener('click', () => startCapture(action));
@@ -155,7 +156,7 @@ function applyBinding(action, code) {
     toast(`已绑定 ${formatCode(code)} → ${ACTION_LABELS[action]}`);
   }
 
-  setButton(action === 'turbo' ? 'turbo' : action, false);
+  clearAction(action);
   rebuildCodeMap();
   settings.bindings = bindings;
   saveSettings();
@@ -195,6 +196,7 @@ const els = {
   btnSettings: el('btn-settings'),
   settingsDialog: el('settings-dialog'),
   settingsClose: el('settings-close'),
+  btnTheme: el('btn-theme'),
   btnMenu: el('btn-menu'),
   side: el('side'),
   sideBackdrop: el('side-backdrop'),
@@ -203,10 +205,12 @@ const els = {
   savInput: el('sav-input'),
   themeSelect: el('theme-select'),
   scaleSelect: el('scale-select'),
-  uiTheme: el('ui-theme'),
+  uiTheme: null,  // kept for settings shape; the toggle lives in the app bar
   volume: el('volume'),
   volumeValue: el('volume-value'),
   muteSwitch: el('mute-switch'),
+  gpStatus: el('gamepad-status'),
+  gpSwap: el('gp-swap'),
   turbo: el('turbo'),
   lcdGrid: el('lcd-grid'),
   keybindList: el('keybind-list'),
@@ -230,6 +234,7 @@ const settings = {
   turbo: false,
   lcdGrid: false,
   bindings: null,    // filled by normalizeBindings()
+  gamepadSwap: false,
 };
 
 function loadSettings() {
@@ -249,6 +254,16 @@ function saveSettings() {
 function applyUiTheme() {
   if (!md) return;
   md.setTheme(settings.uiTheme);
+  const icons = { light: 'light_mode', dark: 'dark_mode', auto: 'brightness_auto' };
+  const labels = {
+    light: '当前浅色，点击切换为深色',
+    dark: '当前深色，点击跟随系统',
+    auto: '当前跟随系统，点击切换为浅色',
+  };
+  if (els.btnTheme) {
+    els.btnTheme.setAttribute('icon', icons[settings.uiTheme]);
+    els.btnTheme.setAttribute('aria-label', labels[settings.uiTheme]);
+  }
 }
 
 // ---------------------------------------------------------------- IndexedDB
@@ -711,6 +726,36 @@ function setButton(name, pressed) {
   gb.setButton(name, pressed);
 }
 
+// A button can be held by the keyboard, a controller and an on-screen pad at
+// once; track each source so releasing one does not lift the others.
+const inputSources = { key: new Set(), pad: new Set(), touch: new Set() };
+
+function refreshAction(action) {
+  if (!gb || !action) return;
+  const on = inputSources.key.has(action) || inputSources.pad.has(action) || inputSources.touch.has(action);
+  gb.setButton(action, on);
+}
+
+function setInput(source, action, pressed) {
+  if (!action) return;
+  const bucket = inputSources[source];
+  if (pressed) bucket.add(action);
+  else bucket.delete(action);
+  refreshAction(action);
+}
+
+function clearAction(action) {
+  for (const bucket of Object.values(inputSources)) bucket.delete(action);
+  setButton(action, false);
+}
+
+function clearAllInput() {
+  for (const bucket of Object.values(inputSources)) bucket.clear();
+  for (const action of ACTION_ORDER) {
+    if (action !== 'turbo') setButton(action, false);
+  }
+}
+
 function handleKeyboard(event, pressed) {
   if (event.repeat && pressed) return;
   const target = event.target;
@@ -734,15 +779,13 @@ function handleKeyboard(event, pressed) {
     turboHeld = pressed;
     return;
   }
-  setButton(action, pressed);
+  setInput('key', action, pressed);
 }
 
 window.addEventListener('keydown', (e) => handleKeyboard(e, true));
 window.addEventListener('keyup', (e) => handleKeyboard(e, false));
 window.addEventListener('blur', () => {
-  for (const action of ACTION_ORDER) {
-    if (action !== 'turbo') setButton(action, false);
-  }
+  clearAllInput();
   turboHeld = false;
   cancelCapture();
 });
@@ -750,8 +793,8 @@ window.addEventListener('blur', () => {
 // Touch controls (works for mdui-button, mdui-button-icon and mdui-fab)
 for (const button of document.querySelectorAll('#touch-controls [data-button]')) {
   const name = button.dataset.button;
-  const press = (e) => { e.preventDefault(); setButton(name, true); };
-  const release = (e) => { e.preventDefault(); setButton(name, false); };
+  const press = (e) => { e.preventDefault(); setInput('touch', name, true); };
+  const release = (e) => { e.preventDefault(); setInput('touch', name, false); };
   button.addEventListener('pointerdown', press);
   button.addEventListener('pointerup', release);
   button.addEventListener('pointercancel', release);
@@ -759,26 +802,42 @@ for (const button of document.querySelectorAll('#touch-controls [data-button]'))
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-// Gamepad
-const gamepadState = {};
-const GAMEPAD_MAP = { 0: 'a', 1: 'b', 8: 'select', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+// Gamepad: brand-aware mapping (Xbox / PlayStation / Switch), left stick too.
+const padLatches = new Map();
+const padPrev = {};
+let gamepadStatusText = '';
 
 function pollGamepad() {
   if (!navigator.getGamepads) return;
-  const pads = navigator.getGamepads();
-  for (const pad of pads) {
-    if (!pad) continue;
-    const buttons = pad.buttons || [];
-    for (let i = 0; i < 16; i++) {
-      const name = GAMEPAD_MAP[i];
-      if (!name) continue;
-      const pressed = !!(buttons[i] && buttons[i].pressed);
-      if (gamepadState[`${pad.index}:${i}`] === pressed) continue;
-      gamepadState[`${pad.index}:${i}`] = pressed;
-      setButton(name, pressed);
-    }
+  const { merged, pads } = mergePads(navigator.getGamepads(), { swap: !!settings.gamepadSwap }, padLatches);
+
+  const label = pads.length
+    ? `已连接：${[...new Set(pads.map((pad) => padLabel(pad.id)))].join('、')}`
+    : '未检测到手柄 · 按一下手柄上的任意键即可连接';
+  if (label !== gamepadStatusText) {
+    gamepadStatusText = label;
+    if (els.gpStatus) els.gpStatus.textContent = label;
+  }
+
+  for (const action of ACTION_ORDER) {
+    if (action === 'turbo') continue;
+    const now = !!merged[action];
+    if (padPrev[action] === now) continue;
+    padPrev[action] = now;
+    setInput('pad', action, now);
   }
 }
+
+window.addEventListener('gamepadconnected', (event) => {
+  const pad = event.gamepad;
+  toast(`已连接：${padLabel(pad && pad.id)}`, 2600);
+  pollGamepad();
+});
+
+window.addEventListener('gamepaddisconnected', () => {
+  for (const action of Object.keys(padPrev)) delete padPrev[action];
+  pollGamepad();
+});
 
 // ---------------------------------------------------------------- UI wiring
 els.fileInput.addEventListener('change', async (event) => {
@@ -937,13 +996,19 @@ els.btnFullscreen.addEventListener('click', async () => {
   } catch { toast('该浏览器不允许全屏'); }
 });
 
-els.uiTheme.addEventListener('change', () => {
-  settings.uiTheme = els.uiTheme.value;
+els.btnTheme.addEventListener('click', () => {
+  const order = ['light', 'dark', 'auto'];
+  settings.uiTheme = order[(order.indexOf(settings.uiTheme) + 1) % order.length];
   applyUiTheme();
   saveSettings();
 });
 
 els.btnResetKeys.addEventListener('click', () => resetBindings());
+
+els.gpSwap.addEventListener('change', () => {
+  settings.gamepadSwap = !!els.gpSwap.checked;
+  saveSettings();
+});
 
 els.volume.addEventListener('input', () => {
   settings.volume = Number(els.volume.value) || 0;
@@ -994,18 +1059,37 @@ els.btnForget.addEventListener('click', async () => {
 });
 
 els.btnHelp.addEventListener('click', () => {
-  if (els.helpDialog) els.helpDialog.open = true;
+  if (els.helpDialog) {
+    els.helpDialog.open = true;
+    syncDialogScrollLock();
+  }
 });
 
 els.btnSettings.addEventListener('click', () => {
-  if (els.settingsDialog) els.settingsDialog.open = true;
+  if (els.settingsDialog) {
+    els.settingsDialog.open = true;
+    syncDialogScrollLock();
+  }
 });
 
 if (els.settingsClose) {
   els.settingsClose.addEventListener('click', () => {
-    if (els.settingsDialog) els.settingsDialog.open = false;
+    if (els.settingsDialog) {
+      els.settingsDialog.open = false;
+      syncDialogScrollLock();
+    }
   });
 }
+
+// A dialog that is taller than the viewport scrolls internally. Without locking
+// the page behind it, the user sees two scrollbars (dialog + page) and the
+// wheel chains between them. MDUI exposes `mdui-lock-screen` for exactly this.
+function syncDialogScrollLock() {
+  const open = [...document.querySelectorAll('mdui-dialog')].some((dialog) => dialog.open === true);
+  document.documentElement.classList.toggle('mdui-lock-screen', open);
+}
+
+setInterval(syncDialogScrollLock, 250);
 
 els.btnMenu.addEventListener('click', () => {
   setSideOpen(!document.body.classList.contains('side-open'));
@@ -1158,10 +1242,10 @@ async function boot() {
 
   els.themeSelect.value = settings.palette;
   els.scaleSelect.value = settings.scale;
-  els.uiTheme.value = settings.uiTheme;
   els.volume.value = settings.volume;
   els.volumeValue.textContent = String(settings.volume);
   els.muteSwitch.checked = audio.muted;
+  els.gpSwap.checked = settings.gamepadSwap;
   els.turbo.checked = settings.turbo;
   els.lcdGrid.checked = settings.lcdGrid;
   els.screenHost.classList.toggle('lcd-grid', settings.lcdGrid);
@@ -1170,6 +1254,7 @@ async function boot() {
   settings.bindings = bindings;
   rebuildCodeMap();
   renderBindings();
+  pollGamepad();
 
   updateTouchVisibility();
   setControlsEnabled(false);

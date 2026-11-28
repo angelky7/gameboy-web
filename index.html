@@ -18,6 +18,7 @@
   <mdui-icon name="sports_esports" class="app-bar-icon"></mdui-icon>
   <mdui-top-app-bar-title>Game Boy 网页模拟器</mdui-top-app-bar-title>
   <div class="app-bar-spacer"></div>
+  <mdui-button-icon id="btn-theme" icon="brightness_auto" aria-label="切换深浅色"></mdui-button-icon>
   <mdui-button-icon id="btn-settings" icon="settings" aria-label="设置"></mdui-button-icon>
   <mdui-button-icon id="btn-fullscreen" icon="fullscreen" aria-label="全屏"></mdui-button-icon>
   <mdui-button-icon id="btn-help" icon="help_outline" aria-label="说明"></mdui-button-icon>
@@ -112,10 +113,6 @@
   </aside>
 </main>
 
-<footer class="footer">
-  <p>本页面不含任何游戏 ROM，请只载入你拥有或合法获取的 ROM。 · <a href="https://www.mdui.org/" target="_blank" rel="noreferrer">MDUI</a> · <a href="https://gbdev.io/pandocs/" target="_blank" rel="noreferrer">Pan Docs</a> · <a href="./docs/emulation-research.md">调研文档</a></p>
-</footer>
-
 <div id="side-backdrop" class="side-backdrop"></div>
 
 <mdui-dialog id="settings-dialog" icon="tune" headline="设置">
@@ -146,14 +143,6 @@
           <mdui-menu-item value="6">6x</mdui-menu-item>
         </mdui-select>
       </div>
-      <div class="field">
-        <span class="field-label">界面主题</span>
-        <mdui-select id="ui-theme" value="auto">
-          <mdui-menu-item value="auto">跟随系统</mdui-menu-item>
-          <mdui-menu-item value="light">浅色</mdui-menu-item>
-          <mdui-menu-item value="dark">深色</mdui-menu-item>
-        </mdui-select>
-      </div>
       <label class="switch-row">
         <mdui-switch id="lcd-grid"></mdui-switch>
         <span>LCD 网格滤镜</span>
@@ -173,14 +162,20 @@
         <mdui-switch id="turbo"></mdui-switch>
         <span id="turbo-label">始终 2x 加速</span>
       </label>
+      <div class="field">
+        <span class="field-label">手柄</span>
+        <p class="gp-status" id="gamepad-status">未检测到手柄 · 按一下手柄上的任意键即可连接</p>
+      </div>
+      <label class="switch-row">
+        <mdui-switch id="gp-swap"></mdui-switch>
+        <span>A/B 反转（Nintendo 布局会自动识别）</span>
+      </label>
     </mdui-tab-panel>
 
     <mdui-tab-panel slot="panel" value="keys">
       <div id="keybind-list" class="keybind-list"></div>
-      <div class="btn-row">
-        <mdui-button id="btn-reset-keys" variant="text" icon="restart_alt">恢复默认</mdui-button>
-      </div>
-      <p class="muted small-note">点「改」后按一个键即可绑定；再按同一键可移除，<span class="kbd">Esc</span> 取消。手柄使用标准映射。</p>
+      <button type="button" id="btn-reset-keys" class="kb-reset">↺ 恢复默认</button>
+      <p class="muted kb-hint">点「改」后按一个键绑定，再按一次移除；<span class="kbd">Esc</span> 取消。</p>
     </mdui-tab-panel>
   </mdui-tabs>
   <mdui-button slot="action" variant="text" id="settings-close">完成</mdui-button>
@@ -198,6 +193,9 @@
       <li>ROM 只在自己的浏览器内存里运行，不会上传到任何服务器。</li>
     </ul>
     <p>模拟器本身是合法的，但游戏 ROM 受版权保护。请只载入你自己拥有或合法获取的 ROM，不要分发 ROM 文件。</p>
+    <p class="help-meta">本页面不含任何游戏 ROM。界面 <a href="https://www.mdui.org/" target="_blank" rel="noreferrer">MDUI</a>（MIT）·
+      硬件资料 <a href="https://gbdev.io/pandocs/" target="_blank" rel="noreferrer">Pan Docs</a> ·
+      <a href="./docs/emulation-research.md">项目调研文档</a></p>
   </div>
   <mdui-button slot="action" variant="text" id="help-close">知道了</mdui-button>
 </mdui-dialog>
