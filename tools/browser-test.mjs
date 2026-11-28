@@ -36,6 +36,11 @@ if (!romPath || !fs.existsSync(romPath)) {
 
 const startUrl = flag('url', process.env.GB_TEST_URL || 'http://127.0.0.1:8099/');
 const settleMs = Number(flag('wait', 5000));
+const noRom = args.includes('--no-rom');
+const themeFlag = flag('theme', '');
+const mobileFlag = flag('mobile', '');
+const namePrefix = flag('prefix', '');
+const shotPath = (name) => path.join(outDir, `${namePrefix}${name}`);
 const port = Number(flag('port', 9223));
 const outDir = path.resolve('build');
 fs.mkdirSync(outDir, { recursive: true });
@@ -189,33 +194,50 @@ async function main() {
   for (let i = 0; i < 100 && !loaded; i++) await sleep(100);
   await sleep(1200);
 
-  const romBase64 = fs.readFileSync(romPath).toString('base64');
-  const injected = await cdp.evaluate(`(() => {
-    const b64 = ${JSON.stringify(romBase64)};
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const file = new File([bytes], ${JSON.stringify(path.basename(romPath))}, { type: 'application/octet-stream' });
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    const input = document.getElementById('file-input');
-    input.files = dt.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    return input.files.length;
-  })()`);
-
-  // Wait for the emulator to start (HUD title changes once a ROM is loaded).
-  let started = false;
-  for (let i = 0; i < 80; i++) {
-    await sleep(125);
-    const title = await cdp.evaluate(`document.getElementById('hud-title').textContent`);
-    if (title && title !== '未载入 ROM') { started = true; break; }
+  if (mobileFlag) {
+    const [mw, mh] = mobileFlag.split('x').map(Number);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: mw, height: mh, deviceScaleFactor: 2, mobile: true,
+    });
+    await sleep(600);
+    await cdp.evaluate(`window.dispatchEvent(new Event('resize')); true`);
   }
+
+  let injected = 0;
+  let started = false;
+  if (!noRom) {
+    const romBase64 = fs.readFileSync(romPath).toString('base64');
+    injected = await cdp.evaluate(`(() => {
+      const b64 = ${JSON.stringify(romBase64)};
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const file = new File([bytes], ${JSON.stringify(path.basename(romPath))}, { type: 'application/octet-stream' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const input = document.getElementById('file-input');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return input.files.length;
+    })()`);
+
+    for (let i = 0; i < 80; i++) {
+      await sleep(125);
+      const title = await cdp.evaluate(`document.getElementById('hud-title').textContent`);
+      if (title && title !== '未载入 ROM') { started = true; break; }
+    }
+  }
+
+  if (themeFlag) {
+    await cdp.evaluate(`window.mdui.setTheme(${JSON.stringify(themeFlag)}); true`);
+    await sleep(700);
+  }
+
   await sleep(settleMs);
 
   const diagnostics = await cdp.evaluate(`({
     files: document.getElementById('file-input').files.length,
-    toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent,
+    toast: window.__gbLastToast || '',
     started: !!window.__gbStarted,
   })`);
   diagnostics.injectedFiles = injected;
@@ -231,15 +253,27 @@ async function main() {
     canvas: (() => { const c = document.getElementById('screen'); return { w: c.width, h: c.height }; })(),
   })`);
 
+  const mdui = await cdp.evaluate(`({
+    present: !!window.mdui,
+    button: !!customElements.get('mdui-button'),
+    topAppBar: !!customElements.get('mdui-top-app-bar'),
+    snackbar: !!customElements.get('mdui-snackbar'),
+    dialog: !!customElements.get('mdui-dialog'),
+    components: document.querySelectorAll('[class^="mdui-"], mdui-button, mdui-card, mdui-top-app-bar').length,
+    iconFont: getComputedStyle(document.querySelector('mdui-icon, #btn-theme')).fontFamily,
+    theme: document.documentElement.className,
+  })`);
+
   const canvasDataUrl = await cdp.evaluate(`document.getElementById('screen').toDataURL('image/png')`);
-  fs.writeFileSync(path.join(outDir, 'browser-screen.png'), decodePngDataUrl(canvasDataUrl));
+  fs.writeFileSync(shotPath('browser-screen.png'), decodePngDataUrl(canvasDataUrl));
 
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-  fs.writeFileSync(path.join(outDir, 'browser-ui.png'), Buffer.from(shot.data, 'base64'));
+  fs.writeFileSync(shotPath('browser-ui.png'), Buffer.from(shot.data, 'base64'));
 
   // ---- UI smoke: save state, load state, theme switch, pause, reset ----
   const ui = {};
-  const toastText = () => cdp.evaluate(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`);
+  if (!noRom) {
+  const toastText = () => cdp.evaluate(`window.__gbLastToast || ''`);
 
   await cdp.evaluate(`document.getElementById('btn-save-state').click(); true`);
   await sleep(700);
@@ -266,7 +300,7 @@ async function main() {
   })()`);
   await sleep(600);
   const grayShot = await cdp.evaluate(`document.getElementById('screen').toDataURL('image/png')`);
-  fs.writeFileSync(path.join(outDir, 'browser-screen-gray.png'), decodePngDataUrl(grayShot));
+  fs.writeFileSync(shotPath('browser-screen-gray.png'), decodePngDataUrl(grayShot));
 
   await cdp.evaluate(`document.getElementById('btn-pause').click(); true`);
   await sleep(400);
@@ -281,15 +315,58 @@ async function main() {
   ui.resetToast = await toastText();
 
   await cdp.evaluate(`document.getElementById('btn-help').click(); true`);
-  await sleep(300);
-  ui.helpModal = await cdp.evaluate(`!!document.querySelector('.modal-backdrop')`);
+  await sleep(400);
+  ui.helpDialog = await cdp.evaluate(`(() => {
+    const d = document.getElementById('help-dialog');
+    return d ? d.open === true : false;
+  })()`);
+  ui.helpText = await cdp.evaluate(`(() => {
+    const d = document.getElementById('help-dialog');
+    return d ? d.textContent.replace(/\\s+/g, ' ').trim().slice(0, 80) : '';
+  })()`);
   await cdp.evaluate(`document.getElementById('help-close').click(); true`);
+  await sleep(400);
+  ui.helpClosed = await cdp.evaluate(`(() => {
+    const d = document.getElementById('help-dialog');
+    return d ? d.open === false : false;
+  })()`);
+
+  // ---- input wiring (keyboard + on-screen buttons) ----
+  await cdp.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', bubbles: true })); true`);
+  await sleep(120);
+  ui.dpadPressed = await cdp.evaluate(`(window.__gb ? (window.__gb.bus.joypad.dpadPressed & 0x01) !== 0 : null)`);
+  await cdp.evaluate(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight', bubbles: true })); true`);
+  await sleep(120);
+  ui.dpadReleased = await cdp.evaluate(`(window.__gb ? (window.__gb.bus.joypad.dpadPressed & 0x01) === 0 : null)`);
+
+  ui.touchButtons = await cdp.evaluate(`document.querySelectorAll('#touch-controls [data-button]').length`);
+  await cdp.evaluate(`(() => {
+    const b = document.querySelector('#touch-controls [data-button="a"]');
+    if (!b) return false;
+    b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+    return true;
+  })()`);
+  await sleep(120);
+  ui.touchA = await cdp.evaluate(`(window.__gb ? (window.__gb.bus.joypad.buttonPressed & 0x10) !== 0 : null)`);
+  await cdp.evaluate(`(() => {
+    const b = document.querySelector('#touch-controls [data-button="a"]');
+    if (!b) return false;
+    b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+    return true;
+  })()`);
+
+  ui.themeToggle = await cdp.evaluate(`(() => {
+    const before = document.getElementById('btn-theme').getAttribute('icon');
+    document.getElementById('btn-theme').click();
+    return { before, after: document.getElementById('btn-theme').getAttribute('icon') };
+  })()`);
+  }
 
   const audioMode = await cdp.evaluate(`(async () => {
     try { return window.__gbAudioMode || 'unknown'; } catch { return 'unknown'; }
   })()`);
 
-  console.log(JSON.stringify({ diagnostics, hud, ui, audioMode, consoleLogs: cdp.consoleLogs, exceptions: cdp.exceptions }, null, 2));
+  console.log(JSON.stringify({ diagnostics, hud, mdui, ui, audioMode, consoleLogs: cdp.consoleLogs, exceptions: cdp.exceptions }, null, 2));
 
   await cdp.send('Page.close').catch(() => {});
   cdp.ws.close?.();
@@ -298,8 +375,8 @@ async function main() {
 
 main()
   .then(({ exceptions }) => {
-    console.log(`\nfull page screenshot: build/browser-ui.png`);
-    console.log(`framebuffer        : build/browser-screen.png`);
+    console.log(`\nfull page screenshot: ${shotPath('browser-ui.png')}`);
+    console.log(`framebuffer        : ${shotPath('browser-screen.png')}`);
     process.exitCode = exceptions.length > 0 ? 1 : 0;
   })
   .catch((err) => {
