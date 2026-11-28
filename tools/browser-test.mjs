@@ -40,6 +40,7 @@ const noRom = args.includes('--no-rom');
 const gridFlag = args.includes('--grid');
 const tabFlag = flag('tab', '');
 const dialogFlag = args.includes('--dialog');
+const helpFlag = args.includes('--help');
 const themeFlag = flag('theme', '');
 const cropFlag = args.includes('--crop');
 const mobileFlag = flag('mobile', '');
@@ -257,6 +258,11 @@ async function main() {
     await sleep(500);
   }
 
+  if (helpFlag) {
+    await cdp.evaluate(`document.getElementById('btn-help').click(); true`);
+    await sleep(600);
+  }
+
   await sleep(settleMs);
 
   const diagnostics = await cdp.evaluate(`({
@@ -303,6 +309,23 @@ async function main() {
     }
     const screenHost = document.getElementById('screen-host');
     const scaleVar = getComputedStyle(screenHost).getPropertyValue('--gb-pixel-scale').trim();
+    const scrollables = [];
+    (function collect(root) {
+      for (const node of root.querySelectorAll('*')) {
+        const cs = getComputedStyle(node);
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll')
+          && node.scrollHeight > node.clientHeight + 1) {
+          scrollables.push({
+            tag: node.tagName.toLowerCase(),
+            id: node.id || '',
+            cls: typeof node.className === 'string' ? node.className : '',
+            scrollH: node.scrollHeight,
+            clientH: node.clientHeight,
+          });
+        }
+        if (node.shadowRoot) collect(node.shadowRoot);
+      }
+    })(document);
     return {
       innerW: window.innerWidth,
       innerH: window.innerHeight,
@@ -341,6 +364,23 @@ async function main() {
         doc: document.documentElement.scrollHeight,
         body: document.body.scrollHeight,
         client: document.documentElement.clientHeight,
+      },
+      scrollables,
+      settingsSizes: (() => {
+        const tabs = document.getElementById('settings-tabs');
+        if (!tabs) return null;
+        const panels = [...document.querySelectorAll('mdui-tab-panel')].map((panel) => ({
+          value: panel.getAttribute('value'),
+          h: Math.round(panel.getBoundingClientRect().height),
+        }));
+        return { tabsH: Math.round(tabs.getBoundingClientRect().height), tabsW: Math.round(tabs.getBoundingClientRect().width), panels };
+      })(),
+      pageLock: {
+        htmlClass: document.documentElement.className,
+        htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
+        bodyOverflowY: getComputedStyle(document.body).overflowY,
+        locked: document.documentElement.className.includes('mdui-lock-screen')
+          || getComputedStyle(document.documentElement).overflowY === 'hidden',
       },
       offenders,
     };
@@ -465,17 +505,19 @@ async function main() {
   })()`);
 
   ui.themeToggle = await cdp.evaluate(`(async () => {
-    document.getElementById('btn-settings').click();
-    await new Promise((r) => setTimeout(r, 350));
-    const before = document.documentElement.className;
-    const s = document.getElementById('ui-theme');
-    s.value = 'dark';
-    s.dispatchEvent(new Event('change', { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 250));
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const before = document.getElementById('btn-theme').getAttribute('icon');
+    for (let i = 0; i < 3 && !document.documentElement.className.includes('mdui-theme-dark'); i++) {
+      document.getElementById('btn-theme').click();
+      await wait(220);
+    }
     const after = document.documentElement.className;
-    s.value = 'auto';
-    s.dispatchEvent(new Event('change', { bubbles: true }));
-    return { before, after, darkApplied: after.includes('mdui-theme-dark'), dialogOpen: document.getElementById('settings-dialog').open === true };
+    const icon = document.getElementById('btn-theme').getAttribute('icon');
+    for (let i = 0; i < 3 && !document.documentElement.className.includes('mdui-theme-auto'); i++) {
+      document.getElementById('btn-theme').click();
+      await wait(220);
+    }
+    return { before, after, icon, darkApplied: after.includes('mdui-theme-dark') };
   })()`);
 
   // ---- key remapping ----
@@ -529,6 +571,22 @@ async function main() {
     if (backdrop) backdrop.click();
     const closed = getComputedStyle(side).display === 'none';
     return { open, closed };
+  })()`);
+
+  ui.gamepad = await cdp.evaluate(`({
+    status: (document.getElementById('gamepad-status') || {}).textContent || '',
+    hasSwap: !!document.getElementById('gp-swap'),
+  })`);
+
+  ui.scrollLock = await cdp.evaluate(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.getElementById('btn-settings').click();
+    await wait(450);
+    const locked = document.documentElement.classList.contains('mdui-lock-screen');
+    document.getElementById('settings-close').click();
+    await wait(450);
+    const unlocked = !document.documentElement.classList.contains('mdui-lock-screen');
+    return { locked, unlocked };
   })()`);
   }
 

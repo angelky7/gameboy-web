@@ -12,9 +12,11 @@
 |---|---|
 | ![深色主题](docs/images/ui-dark.png) | ![移动端](docs/images/ui-mobile.png) |
 
-设置收在应用栏的齿轮里，显示 / 操作 / 按键三个分页；**键位可以自己改**：
+设置收在应用栏的齿轮里，显示 / 操作 / 按键三个分页（**固定 380×277，换页不改变对话框尺寸**）；键位可以自己改，说明与链接收进「?」：
 
-![设置对话框](docs/images/ui-settings.png)
+| 设置 · 按键 | 使用说明（含版权与链接） |
+|---|---|
+| ![设置对话框](docs/images/ui-settings.png) | ![使用说明](docs/images/ui-help.png) |
 
 ---
 
@@ -23,8 +25,9 @@
 - 从零实现的 SM83 CPU、PPU、APU、定时器、DMA、内存总线与 MBC 映射器，**不是**套壳某个现成的模拟器。
 - 纯 JavaScript ES Module，**无构建步骤、无需 `npm install`、不依赖外部 CDN**。界面基于本地内置（vendored）的 MDUI，整个目录拷到任何静态服务器即可运行，断网也能用。
 - 界面完整使用 [MDUI](https://www.mdui.org/)（Material Design 3 Web Components）：顶部应用栏、卡片、列表、下拉、滑块、开关、消息条、对话框、选项卡，并用 Game Boy 屏幕绿动态生成整套 MD3 配色。
-- **键位可自定义**：方向 / A / B / Start / Select / 加速都能改键（点「改」按一个键即绑定，再按同一键移除，`Esc` 取消），自动存本机；手柄走标准映射。
-- **界面精简**：主栏只有「卡带」「运行」两张卡；显示 / 操作 / 按键三个分页收进应用栏的设置对话框，页脚压成一行。
+- **键位可自定义**：方向 / A / B / Start / Select / 加速都能改键（点「改」按一个键即绑定，再按同一键移除，`Esc` 取消），自动存本机。
+- **手柄**：支持 Xbox / PlayStation / Nintendo Switch 手柄（Gamepad API），按品牌自动对应 A/B（Switch 的物理 A 在右），支持左摇杆走方向键、多手柄同时输入；设置里有连接状态与「A/B 反转」兜底。
+- **界面精简**：主栏只有「卡带」「运行」两张卡；显示 / 操作 / 按键三个分页收进应用栏的设置对话框（固定 380×277，切分页不跳尺寸），深浅色切换在设置左边的应用栏图标上，页面说明与版权链接收进「?」对话框。
 - 自带 DMG 绿 / Pocket / Light / 灰度 / CGB 五种色调、整数倍缩放、LCD 网格滤镜、全屏。
 - 存档、读档（3 个存档位，含缩略图）、电池存档自动落盘并可导出/导入 `.sav`。
 - 键盘、触屏虚拟按键、Gamepad API 三种输入。
@@ -119,7 +122,7 @@ docs/emulation-research.md 中文技术调研（硬件原理、项目对比、�
 | 控件 | `mdui-button`（filled / tonal / outlined / text）、`mdui-select` + `mdui-menu-item`、`mdui-slider`、`mdui-switch`、`mdui-chip` |
 | 设置 | `mdui-dialog` + `mdui-tabs` / `mdui-tab` / `mdui-tab-panel`（显示 / 操作 / 按键），键位行由 JS 生成 |
 | 反馈 | `mdui.snackbar()` 消息条、`mdui-dialog` 使用说明、`mdui.confirm()` 确认对话框 |
-| 主题 | `mdui.setTheme()`（浅色 / 深色 / 跟随系统，设置里切换）、`mdui.setColorScheme('#9bbc0f')` 以 Game Boy 屏幕绿生成整套 MD3 配色 |
+| 主题 | 应用栏图标循环浅色 / 深色 / 跟随系统（`mdui.setTheme()`）；`mdui.setColorScheme('#9bbc0f')` 以 Game Boy 屏幕绿生成整套 MD3 配色 |
 | 触屏 | `mdui-button-icon` 方向键、圆形 `mdui-button` 的 A/B、`mdui-button` 的 SELECT / START |
 
 几个实现要点：
@@ -209,7 +212,9 @@ UI 层也一起验证（`--theme dark`、`--mobile 390x844`、`--no-rom` 可分�
 - 键盘方向键按下 → `joypad.dpadPressed` 置位，松开复位；
 - 触屏 8 个按键都渲染出来，`pointerdown` 能置位对应按键；
 - **改键**：把 A 绑到 `Q` 后 `Q` 能触发 A；移除 `Z` 后 `Z` 不再触发 A；「恢复默认」后 `Z` 回来；
-- **主题**：设置里切到深色后 `<html>` 带上 `mdui-theme-dark`，切回跟随系统后恢复。
+- **主题**：应用栏的主题图标在浅色 → 深色 → 跟随系统之间循环，`<html>` 的 `mdui-theme-*` 类随之变化；
+- **对话框**：三个分页的尺寸一致（380×277），切换不改变对话框大小；打开时页面滚动被锁（`mdui-lock-screen`），只保留对话框内部一个滚动条；
+- **手柄**：映射层单测 22/22（Xbox / PS / Switch 的 A/B 对应、十字键、摇杆迟滞、多手柄合并），页面显示「未检测到手柄 · 按一下手柄上的任意键即可连接」。
 
 布局用三种视口各跑一遍（1258×826 桌面 / 390×844 竖屏 / 844×390 横屏），断言：
 

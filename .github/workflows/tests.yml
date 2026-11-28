@@ -23,6 +23,9 @@ jobs:
       - name: Cartridge mappers (MBC1/2/3/5 + RTC)
         run: node tools/mbc-test.mjs
 
+      - name: Gamepad mapping (Xbox / PlayStation / Switch)
+        run: node tools/gamepad-test.mjs
+
       - name: Fetch public hardware test ROMs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
