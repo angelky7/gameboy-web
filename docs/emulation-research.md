@@ -448,7 +448,7 @@ DMG 程序在 CGB 上也能跑（CGB 默认按 DMG 兼容模式启动，除非�
 | `apu.js` | 4 通道、帧序列器、LFSR/波表、按采样率输出并做 DC 阻断 | §7 |
 | `timer.js` / `joypad.js` | DIV/TIMA/TMA/TAC 边沿检测；P1 组选择与 Joypad 中断 | §5.1、§8 |
 | `gb.js` | 整机装配、帧循环、全状态序列化、电池 RAM 导入导出 | §6.3、§8 |
-| `ui/app.js` 等 | Canvas `ImageData` 绘制、`image-rendering: pixelated`、`requestAnimationFrame`、IndexedDB、AudioWorklet | §8 |
+| `ui/app.js` 等 | Canvas `ImageData` 绘制、`image-rendering: pixelated`、`requestAnimationFrame`、IndexedDB、AudioWorklet；界面用 MDUI（Material Design 3 Web Components）搭建 | §8 |
 
 **设计约束：仓库不含 ROM。** 运行时由用户提供合法 ROM；代码与文档中不出现任何受版权保护的 ROM 数据、任天堂 logo 字节序列或盗版链接。测试所用的公开测试 ROM 由脚本按需下载到 `test-roms/`（已被 `.gitignore` 忽略），不随仓库分发。这一约束同时是法律要求与工程边界——它决定了引导流程走「跳过引导」路径（§4.5），也决定了测试策略以开源测试 ROM 为准（§10）。
 

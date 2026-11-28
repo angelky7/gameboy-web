@@ -4,14 +4,19 @@
 
 ![界面截图](docs/images/ui.png)
 
-*上图为真实运行状态：载入一个公开测试 ROM 后的界面，60 fps，右侧显示卡带信息与运行控制。*
+*上图为真实运行状态（载入公开测试 ROM，60 fps）。界面用 [MDUI](https://www.mdui.org/) 的 Material Design 3 组件搭成，浅色 / 深色 / 跟随系统三态可切换。*
+
+| 深色主题 | 手机竖屏（含触屏按键） |
+|---|---|
+| ![深色主题](docs/images/ui-dark.png) | ![移动端](docs/images/ui-mobile.png) |
 
 ---
 
 ## 它是什么
 
 - 从零实现的 SM83 CPU、PPU、APU、定时器、DMA、内存总线与 MBC 映射器，**不是**套壳某个现成的模拟器。
-- 纯 JavaScript ES Module，**无构建步骤、无 npm 依赖、无外部 CDN**。一个静态目录拷到任何服务器就能跑。
+- 纯 JavaScript ES Module，**无构建步骤、无需 `npm install`、不依赖外部 CDN**。界面基于本地内置（vendored）的 MDUI，整个目录拷到任何静态服务器即可运行，断网也能用。
+- 界面完整使用 [MDUI](https://www.mdui.org/)（Material Design 3 Web Components）：顶部应用栏、卡片、列表、下拉、滑块、开关、消息条、对话框，并用 Game Boy 屏幕绿动态生成整套 MD3 配色。
 - 自带 DMG 绿 / Pocket / Light / 灰度 / CGB 五种色调、整数倍缩放、LCD 网格滤镜、全屏。
 - 存档、读档（3 个存档位，含缩略图）、电池存档自动落盘并可导出/导入 `.sav`。
 - 键盘、触屏虚拟按键、Gamepad API 三种输入。
@@ -73,9 +78,10 @@ src/gb/
   joypad.js                P1 与中断
   gb.js                    整机装配、帧循环、存档状态、电池 RAM
 src/ui/
-  app.js                   界面、输入、音频引擎、IndexedDB、存档
+  app.js                   界面接线、输入、音频引擎、IndexedDB、存档
   audio-worklet.js         AudioWorklet 处理器
-  style.css                样式
+  style.css                布局与画布样式（控件外观全部来自 MDUI）
+vendor/mdui/               MDUI 2.1.5（UMD 构建 + 设计令牌 CSS + Material Icons 字体 + 许可证）
 tools/                     测试与验证工具（见下）
 docs/emulation-research.md 中文技术调研（硬件原理、项目对比、法律）
 ```
@@ -83,6 +89,29 @@ docs/emulation-research.md 中文技术调研（硬件原理、项目对比、�
 **时序模型**：每条指令按「一次内存访问 = 1 个 M-cycle（4 T-cycle）」推进，内部周期显式补齐；每经过一个 M-cycle 就推进定时器、PPU、APU 与 DMA。因此指令执行中间发生的硬件状态变化（STAT、LY、定时器溢出）都能被正确观察到。这套模型让 `instr_timing` 与 `mem_timing` 这类时序测试全部通过。
 
 帧率不是「每次 rAF 跑一帧」硬凑，而是按实际经过的时间累计出应跑的帧数（上限 4 帧防雪崩），音频侧另有发送队列背压，避免声音越积越慢。
+
+---
+
+## 界面：完整使用 MDUI
+
+界面全部由 [MDUI 2](https://www.mdui.org/)（Material Design 3 Web Components）搭成，没有自绘控件：
+
+| 区域 | 用到的 MDUI 组件 / 函数 |
+|---|---|
+| 顶部 | `mdui-top-app-bar`、`mdui-top-app-bar-title`、`mdui-button-icon`（主题 / 全屏 / 说明） |
+| 面板 | `mdui-card`、`mdui-divider`、`mdui-list` + `mdui-list-item`（卡带信息、最近载入、键盘说明） |
+| 控件 | `mdui-button`（filled / tonal / outlined / text）、`mdui-select` + `mdui-menu-item`、`mdui-slider`、`mdui-switch`、`mdui-chip` |
+| 反馈 | `mdui.snackbar()` 消息条、`mdui-dialog` 使用说明、`mdui.confirm()` 确认对话框 |
+| 主题 | `mdui.setTheme()`（浅色 / 深色 / 跟随系统）、`mdui.setColorScheme('#9bbc0f')` 以 Game Boy 屏幕绿生成整套 MD3 配色 |
+| 触屏 | `mdui-button-icon` 方向键、圆形 `mdui-button` 的 A/B、`mdui-button` 的 SELECT / START |
+
+几个实现要点：
+
+- **本地化，不走 CDN**：`vendor/mdui/` 放的是 `mdui@2.1.5` 的 UMD 构建、设计令牌 CSS 与 MIT 许可证；图标字体（Material Icons，Apache-2.0）也一并 vendored，断网可用。
+- **图标**：`<mdui-icon name="...">` 渲染的是 “Material Icons” 字体的字形，MDUI 本身不附带该字体，所以额外 vendored 了 woff2 并在 `vendor/mdui/icons.css` 里 `@font-face`。
+- **样式边界**：MDUI 组件是 Lit 自定义元素，样式封装在 Shadow DOM 中；本项目 CSS 只负责布局与画布，控件外观全部交给 MDUI。
+- **响应式**：≥920px 双栏（画面 + 侧栏），窄屏单栏；触屏按键在 `pointer: coarse` 或窗口 <820px 时出现，并随窗口变化重新评估（旋转屏幕不会丢按键）。
+- **缩放**：画面按整数倍缩放（160×144 的 2x / 3x / 4x…）保持像素锐利；全屏时按高度铺满。
 
 ---
 
@@ -129,6 +158,14 @@ node tools/browser-test.mjs build/test-rom.gb --wait 3000
 
 最近一次结果：`audioMode: worklet`、HUD 标题 `SELFTEST`、`DMG · NONE`、`60 fps`、存档与读档都有正确提示、`exceptions: []`。
 
+UI 层也一起验证（`--theme dark`、`--mobile 390x844`、`--no-rom` 可分别抓深色 / 竖屏 / 空状态）：
+
+- MDUI 确实加载：`customElements.get('mdui-button')` 等均为真，页面 21 个 MDUI 组件，图标字体解析为 `Material Icons`；
+- 主题按钮在 `light → dark → auto` 间循环并写入 localStorage；
+- 帮助对话框可打开、可关闭（`mdui-dialog.open` 断言）；
+- 键盘方向键按下 → `joypad.dpadPressed` 置位，松开复位；
+- 触屏 8 个按键都渲染出来，`pointerdown` 能置位对应按键。
+
 DMG 与灰度两种色调的实际画面：
 
 | DMG 绿 | 灰度 |
@@ -152,6 +189,7 @@ DMG 与灰度两种色调的实际画面：
 - 测试脚本会按需下载**公开的硬件测试程序**（blargg 测试套件），它们用于验证模拟器、不是游戏，并且不会进入仓库。
 - 请不要把 ROM 文件提交到 Git：`.gitignore` 已忽略 `*.gb`、`*.gbc`、`*.sav`、`test-roms/`、`build/`。
 - 页面与文档中不使用任天堂官方素材。
+- 第三方资源：MDUI（MIT）、Material Icons 字体（Apache-2.0），均已 vendored 到 `vendor/mdui/`，许可证原文随附。
 
 ## 延伸阅读
 

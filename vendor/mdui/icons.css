@@ -1,0 +1,22 @@
+/*
+ * Material Icons font for <mdui-icon name="..."> (the icon component renders a
+ * text glyph from the "Material Icons" font family).
+ *
+ * The font file is vendored locally so the page keeps working without a CDN.
+ * Source: https://fonts.google.com/icons — Apache License 2.0, see
+ * fonts/LICENSE-Apache-2.0.txt.
+ */
+@font-face {
+  font-family: 'Material Icons';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/MaterialIcons-Regular.woff2') format('woff2');
+}
+
+/* MDUI's icon component sets the family on :host, so nothing else is needed.
+   Keep glyph rendering crisp for the pixel-art vibe of the app. */
+mdui-icon {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
