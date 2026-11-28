@@ -26,6 +26,10 @@ export class Bus {
     this.timer = new Timer(this);
     this.joypad = new Joypad(this);
 
+    // Colour rendering only applies to CGB cartridges running in CGB mode; a
+    // monochrome game on a CGB still uses the DMG palette path.
+    this.ppu.cgbRendering = this.cgbMode && this.cart.isCgb;
+
     this.dma = null;
     this.hdma = null;
     this.frameCount = 0;
@@ -54,6 +58,7 @@ export class Bus {
     this.timer.reset();
     this.joypad.reset();
     this.initPostBootIO();
+    this.ppu.cgbRendering = this.cgbMode && this.cart.isCgb;
   }
 
   initPostBootIO() {
@@ -292,6 +297,8 @@ export class Bus {
       case 0x6a:
       case 0x6b:
         return this.cgbMode ? this.readCgbPalette(h) : 0xff;
+      case 0x6c:
+        return this.cgbMode ? (this.io[0x6c] | 0xfe) : 0xff;
       case 0x70:
         return this.cgbMode ? (this.svbk | 0xf8) : 0xff;
       default:
@@ -471,6 +478,11 @@ export class Bus {
         this.svbk = v & 0x07;
         if (this.svbk === 0) this.svbk = 1;
         this.io[0x70] = 0xf8 | this.svbk;
+        return;
+      case 0x6c:
+        // OPRI: 0 = CGB object priority (OAM index), 1 = DMG priority (X, then index)
+        if (!this.cgbMode) return;
+        this.io[0x6c] = 0xfe | (v & 1);
         return;
       default:
         break;
