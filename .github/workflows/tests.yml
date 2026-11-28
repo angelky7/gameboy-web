@@ -1,0 +1,39 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Self-test (synthetic ROM + save state + peripherals)
+        run: node tools/make-test-rom.mjs && node tools/selftest.mjs
+
+      - name: Cartridge mappers (MBC1/2/3/5 + RTC)
+        run: node tools/mbc-test.mjs
+
+      - name: Fetch public hardware test ROMs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tools/fetch-test-roms.mjs
+
+      - name: Rendering conformance (dmg-acid2 / cgb-acid2)
+        run: node tools/acid2-test.mjs
+
+      - name: blargg CPU / timing / halt-bug suites
+        run: |
+          node tools/run-rom.mjs test-roms/cpu_instrs.gb --frames 4000 --serial
+          node tools/run-rom.mjs test-roms/instr_timing.gb --frames 2500
+          node tools/run-rom.mjs test-roms/mem_timing.gb --frames 3000
+          node tools/run-rom.mjs test-roms/mem_timing-2.gb --frames 4000 --png build/mem_timing-2.png

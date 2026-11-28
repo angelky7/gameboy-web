@@ -85,6 +85,14 @@ src/ui/
   style.css                布局与画布样式（控件外观全部来自 MDUI）
 vendor/mdui/               MDUI 2.1.5（UMD 构建 + 设计令牌 CSS + Material Icons 字体 + 许可证）
 tools/                     测试与验证工具（见下）
+  make-test-rom.mjs        现场汇编合成 DMG 测试 ROM
+  fetch-test-roms.mjs      下载公开测试 ROM 与 acid2 参考图
+  acid2-test.mjs           dmg-acid2 / cgb-acid2 逐像素比对
+  compare-png.mjs          PNG 解码 + 4 级亮度秩比对（可单独使用）
+  selftest.mjs             合成 ROM 行为断言
+  mbc-test.mjs             MBC1/2/3/5 + RTC 单元测试
+  browser-test.mjs         CDP 驱动的真实浏览器端到端（含布局断言）
+.github/workflows/tests.yml CI：自测 + MBC + acid2 + blargg
 docs/emulation-research.md 中文技术调研（硬件原理、项目对比、法律）
 ```
 
@@ -135,13 +143,33 @@ docs/emulation-research.md 中文技术调研（硬件原理、项目对比、�
 | `mem_timing` | **Passed all tests** |
 | `mem_timing-2` | **Passed**（显示在屏幕上） |
 | `halt_bug` | **Passed**（显示在屏幕上） |
+| **`dmg-acid2`** | **23040 / 23040 像素完全一致** |
+| **`cgb-acid2`** | **23040 / 23040 像素完全一致** |
 
-`cpu_instrs` 覆盖了全部指令、标志位、DAA、栈与中断行为，是模拟器正确性的硬指标。复现：
+`cpu_instrs` 覆盖全部指令、标志位、DAA、栈与中断行为，是 CPU 正确性的硬指标。
+acid2 是两个 PPU 一致性测试（Matt Currie）：把渲染结果与官方参考图逐像素比较，
+覆盖背景/窗口、精灵优先级、10 个精灵上限、8×16 精灵、翻转、CGB 调色板、
+CGB 的 VRAM bank、OBJ/BG 优先级位、LCDC bit0 主优先级与 OPRI 模式。
+**这两项从 0 开始逐像素对齐**——期间修掉了三个真 bug（见下方“渲染一致性是怎么修出来的”）。
+
+复现：
 
 ```bash
-node tools/fetch-test-roms.mjs          # 仅下载测试用 ROM 到 test-roms/（已被 .gitignore 忽略）
+node tools/fetch-test-roms.mjs          # 下载测试 ROM 与参考图到 test-roms/（已被 .gitignore 忽略）
 node tools/run-rom.mjs test-roms/cpu_instrs.gb --frames 4000 --serial
+node tools/acid2-test.mjs               # 逐像素比对，输出 build/acid2-*-diff.png
 ```
+
+### 1b. 渲染一致性是怎么修出来的
+
+`cgb-acid2` 初次运行差 54.9%，根因不在像素算法，而在三层语义：
+
+1. `ppu.cgbRendering` 定义了却从未赋值 → CGB 游戏全程走 DMG 单色渲染；
+2. **CGB 的 LCDC bit0 不是「关闭背景」，而是「BG/WIN 主优先级」**：清零时精灵无条件压过 BG。我原先按 DMG 的「关背景」处理，鼻子那段直接被白底覆盖；
+3. **CGB 精灵的 tile 数据 bank 由 OAM 属性 bit3 选择**（之前只读 VRAM bank 0），鼻子正好用 bank 1；
+4. 顺带实现 OPRI（0xFF6C）的 DMG/CGB 对象优先级切换。
+
+修完后两个 acid2 都是 0 像素差异；DMG 路径的渲染语义没有回归。
 
 ### 2. 自写合成 ROM 与单元测试
 
@@ -195,7 +223,7 @@ DMG 与灰度两种色调的实际画面：
 
 ## 已知限制
 
-- PPU 的 Mode 3 长度用「基础值 + 精灵惩罚」近似，没有逐 sprite/dot 精确建模；依赖极限 PPU 时序的技巧（部分状态栏、光栅特效）可能不准。
+- PPU 的 **Mode 3 长度**用「基础值 + 精灵惩罚」近似，没有逐 sprite/dot 精确建模；像素输出已与 acid2 完全一致，但依赖 Mode 3 精确长度的光栅技巧（部分状态栏特效）仍可能不准。
 - 未实现 VRAM/OAM 在 Mode 3 期间的访问阻塞（`mem_timing` 仍通过，但极少数游戏会因此出现写入时序差异）。
 - 未实现 MBC6、MBC7、HuC3、TAMA5、Game Boy Camera、SGB 功能、联机线与红外。
 - 声音是「听感正确」级别，不是逐采样精确；噪声 LFSR 时钟与包络细节可能和真机有差异。

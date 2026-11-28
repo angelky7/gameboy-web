@@ -187,7 +187,8 @@ export class PPU {
 
     if (!(lcdc & 0x80)) return;
 
-    const bgEnabled = (lcdc & 0x01) !== 0;
+    const bb = true; // (kept for readability of the block below)
+    const bgEnabled = cgb ? true : (lcdc & 0x01) !== 0;
     const scx = io[0x43];
     const scy = io[0x42];
     const wy = io[0x4a];
@@ -273,6 +274,10 @@ export class PPU {
     const row = y * SCREEN_W;
     const tall = (lcdc & 0x04) !== 0;
     const height = tall ? 16 : 8;
+    // On CGB, LCDC bit 0 is the BG/WIN master priority: when clear, objects are
+    // always drawn on top regardless of the OBJ/BG priority bits.
+    const masterPriority = cgb ? (lcdc & 0x01) !== 0 : true;
+    const objPriorityDmg = cgb ? (this.bus.io[0x6c] & 1) === 1 : true;
     const obp0 = io[0x48] & 0xff;
     const obp1 = io[0x49] & 0xff;
     const shades0 = [obp0 & 3, (obp0 >> 2) & 3, (obp0 >> 4) & 3, (obp0 >> 6) & 3];
@@ -289,8 +294,9 @@ export class PPU {
     }
     if (selected.length === 0) return;
 
-    // Priority: DMG uses (x, OAM index); CGB uses OAM index (when not in DMG OBJ mode).
-    if (!cgb) selected.sort((a, b) => (oam[a * 4 + 1] - oam[b * 4 + 1]) || (a - b));
+    // Priority: DMG uses (x, OAM index); CGB uses OAM index unless OPRI selects the
+    // DMG-style ordering.
+    if (objPriorityDmg) selected.sort((a, b) => (oam[a * 4 + 1] - oam[b * 4 + 1]) || (a - b));
 
     for (const i of selected) {
       const sy = oam[i * 4] - 16;
@@ -310,7 +316,9 @@ export class PPU {
       const tileRow = rowInTile & 7;
 
       const vram = this.bus.vram;
-      const tileAddr = tileIndex * 16 + tileRow * 2;
+      // On CGB, OAM attribute bit 3 selects the VRAM bank holding the OBJ tile.
+      const bank = cgb ? (((flags >> 3) & 1) * 0x2000) : 0;
+      const tileAddr = bank + tileIndex * 16 + tileRow * 2;
       const lo = vram[tileAddr];
       const hi = vram[tileAddr + 1];
 
@@ -322,10 +330,14 @@ export class PPU {
         const colorIndex = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
         if (colorIndex === 0) continue;
         const bgIdx = this.bgColorIndices[x];
-        const bgPriority = cgb && this.bgPriority ? this.bgPriority[x] : 0;
-        if (behind && bgIdx !== 0) continue;
-        if (cgb && bgPriority && bgIdx !== 0) continue;
-        if (!cgb && bgIdx !== 0 && behind) continue;
+        const bgPriorityAttr = cgb && this.bgPriority ? this.bgPriority[x] : 0;
+        if (bgIdx !== 0) {
+          if (!cgb) {
+            if (behind) continue;
+          } else if (masterPriority && (behind || bgPriorityAttr)) {
+            continue;
+          }
+        }
         if (cgb) {
           fb[row + x] = this.objPalCache[pal * 4 + colorIndex];
         } else {
