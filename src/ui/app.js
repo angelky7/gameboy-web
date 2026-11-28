@@ -58,6 +58,9 @@ const els = {
   btnFullscreen: el('btn-fullscreen'),
   btnHelp: el('btn-help'),
   btnTheme: el('btn-theme'),
+  btnMenu: el('btn-menu'),
+  side: el('side'),
+  sideBackdrop: el('side-backdrop'),
   btnForget: el('btn-forget'),
   slotSelect: el('slot-select'),
   savInput: el('sav-input'),
@@ -76,6 +79,7 @@ const els = {
 
 // ---------------------------------------------------------------- settings
 const SETTINGS_KEY = 'gbweb.settings.v1.v2';
+const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 560px)';
 const settings = {
   uiTheme: 'auto',   // light | dark | auto
   palette: 'dmg',    // screen colour tone
@@ -395,6 +399,7 @@ async function loadRom(arrayBuffer, name, options = {}) {
   } catch { /* storage may be unavailable */ }
 
   showOverlay(false);
+  setSideOpen(false);
   renderRomInfo(arrayBuffer.byteLength);
   setControlsEnabled(true);
   els.btnPause.textContent = '暂停';
@@ -841,6 +846,14 @@ els.btnHelp.addEventListener('click', () => {
   if (els.helpDialog) els.helpDialog.open = true;
 });
 
+els.btnMenu.addEventListener('click', () => {
+  setSideOpen(!document.body.classList.contains('side-open'));
+});
+
+if (els.sideBackdrop) {
+  els.sideBackdrop.addEventListener('click', () => setSideOpen(false));
+}
+
 els.helpClose.addEventListener('click', () => {
   if (els.helpDialog) els.helpDialog.open = false;
 });
@@ -907,30 +920,57 @@ async function refreshRecent() {
 
 // ---------------------------------------------------------------- scale
 function fitScreen() {
-  const wrap = els.screenHost.parentElement;
-  const availW = Math.max(160, (wrap ? wrap.clientWidth : window.innerWidth) - 8);
-  const top = els.screenHost.getBoundingClientRect().top || 84;
-  const touchOn = els.touch.classList.contains('enabled');
-  const availH = Math.max(144, window.innerHeight - top - (touchOn ? 236 : 150));
-
+  const landscape = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
   let scale;
+
   if (settings.scale === 'auto') {
-    scale = Math.floor(Math.min(availW / 160, availH / 144));
+    if (landscape) {
+      // Pads sit either side of a centred screen: reserve their width and use
+      // the full height under the app bar.
+      const availW = Math.max(160, window.innerWidth - 330);
+      const availH = Math.max(144, window.innerHeight - 64 - 16);
+      scale = Math.floor(Math.min(availW / 160, availH / 144));
+    } else {
+      const wrap = els.screenHost.parentElement;
+      const availW = Math.max(160, (wrap ? wrap.clientWidth : window.innerWidth) - 8);
+      const stageTop = els.screenHost.parentElement.getBoundingClientRect().top
+        || els.screenHost.getBoundingClientRect().top || 84;
+      const touchH = els.touch.classList.contains('enabled')
+        ? els.touch.getBoundingClientRect().height + 14
+        : 0;
+      const availH = Math.max(144, window.innerHeight - stageTop - 26 - touchH - 12);
+      scale = Math.floor(Math.min(availW / 160, availH / 144));
+    }
   } else {
     scale = Number(settings.scale) || 1;
   }
+
   scale = Math.max(1, Math.min(scale, 8));
   els.screenHost.style.width = `${160 * scale}px`;
   els.screenHost.style.height = `${144 * scale}px`;
 }
 
+function setSideOpen(open) {
+  document.body.classList.toggle('side-open', !!open);
+}
+
 function updateTouchVisibility() {
+  // Base this on the primary pointer and the layout, not on "the device can
+  // touch" — a touchscreen laptop with a mouse should keep the desktop layout.
   const coarse = window.matchMedia('(pointer: coarse)').matches;
-  els.touch.classList.toggle('enabled', coarse || window.innerWidth < 820);
+  const narrow = window.innerWidth < 820;
+  const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+  els.touch.classList.toggle('enabled', coarse || narrow || landscapePhone);
+  // The side sheet only exists in the landscape phone layout.
+  if (!landscapePhone) setSideOpen(false);
   fitScreen();
 }
 
 window.addEventListener('resize', updateTouchVisibility);
+window.addEventListener('orientationchange', () => setTimeout(updateTouchVisibility, 150));
+if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+  window.screen.orientation.addEventListener('change', () => setTimeout(updateTouchVisibility, 150));
+}
 
 // ---------------------------------------------------------------- boot
 async function boot() {

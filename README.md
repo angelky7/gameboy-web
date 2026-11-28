@@ -112,7 +112,12 @@ docs/emulation-research.md 中文技术调研（硬件原理、项目对比、�
 - **本地化，不走 CDN**：`vendor/mdui/` 放的是 `mdui@2.1.5` 的 UMD 构建、设计令牌 CSS 与 MIT 许可证；图标字体（Material Icons，Apache-2.0）也一并 vendored，断网可用。
 - **图标**：`<mdui-icon name="...">` 渲染的是 “Material Icons” 字体的字形，MDUI 本身不附带该字体，所以额外 vendored 了 woff2 并在 `vendor/mdui/icons.css` 里 `@font-face`。
 - **样式边界**：MDUI 组件是 Lit 自定义元素，样式封装在 Shadow DOM 中；本项目 CSS 只负责布局与画布，控件外观全部交给 MDUI。
-- **响应式**：≥920px 双栏（画面 + 侧栏），窄屏单栏；触屏按键在 `pointer: coarse` 或窗口 <820px 时出现，并随窗口变化重新评估（旋转屏幕不会丢按键）。
+- **横竖屏适配**：
+  - 桌面（≥920px）：画面 + 右侧栏双栏布局。
+  - 竖屏手机：画面在上、虚拟按键在下（方向键在左，A/B 与 SELECT/START 在右栏），侧栏排在页面下方。
+  - 横屏手机（高度 ≤560px）：画面居中铺满可用高度，方向键叠在左下、A/B 与 SELECT/START 在右下，侧栏收起为「应用栏菜单 → 抽屉」，页面不产生纵向滚动。
+  - 按键层用 `box-sizing: border-box` 与 `env(safe-area-inset-*)` 安全区，刘海屏/圆角屏不裁切；旋转或改变窗口时 `fitScreen()` 重新按可用空间计算整数倍缩放。
+  - 虚拟按键的显示只取决于「主指针是否触摸」+ 视口，不看设备是否有触摸能力（触摸屏笔记本仍保持桌面布局）。
 - **缩放**：画面按整数倍缩放（160×144 的 2x / 3x / 4x…）保持像素锐利；全屏时按高度铺满。
 
 ---
@@ -167,6 +172,18 @@ UI 层也一起验证（`--theme dark`、`--mobile 390x844`、`--no-rom` 可分�
 - 帮助对话框可打开、可关闭（`mdui-dialog.open` 断言）；
 - 键盘方向键按下 → `joypad.dpadPressed` 置位，松开复位；
 - 触屏 8 个按键都渲染出来，`pointerdown` 能置位对应按键。
+
+布局用三种视口各跑一遍（1258×826 桌面 / 390×844 竖屏 / 844×390 横屏），断言：
+
+- 画面完整落在视口内（`screenInsideViewport`）；
+- 按键与画面矩形不相交（`padsOverlapScreen: false`）；
+- 竖屏按键在视口内（`touchInsideViewport`）；
+- 横屏无纵向滚动（`overflowY: false`，文档高度 = 视口高度）；
+- 横屏的侧栏抽屉可开可合。
+
+| 桌面 | 竖屏 | 横屏 |
+|---|---|---|
+| ![桌面](docs/images/ui.png) | ![竖屏](docs/images/ui-mobile.png) | ![横屏](docs/images/ui-landscape.png) |
 
 DMG 与灰度两种色调的实际画面：
 
