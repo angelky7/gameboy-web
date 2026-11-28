@@ -14,11 +14,11 @@
 <body>
 
 <mdui-top-app-bar>
-  <mdui-button-icon id="btn-menu" icon="menu" aria-label="设置面板"></mdui-button-icon>
+  <mdui-button-icon id="btn-menu" icon="menu" aria-label="打开侧栏"></mdui-button-icon>
   <mdui-icon name="sports_esports" class="app-bar-icon"></mdui-icon>
   <mdui-top-app-bar-title>Game Boy 网页模拟器</mdui-top-app-bar-title>
   <div class="app-bar-spacer"></div>
-  <mdui-button-icon id="btn-theme" icon="dark_mode" aria-label="切换明暗主题"></mdui-button-icon>
+  <mdui-button-icon id="btn-settings" icon="settings" aria-label="设置"></mdui-button-icon>
   <mdui-button-icon id="btn-fullscreen" icon="fullscreen" aria-label="全屏"></mdui-button-icon>
   <mdui-button-icon id="btn-help" icon="help_outline" aria-label="说明"></mdui-button-icon>
 </mdui-top-app-bar>
@@ -107,12 +107,24 @@
         <mdui-button id="btn-import-sav" variant="text" icon="upload_file" disabled>导入 .sav</mdui-button>
         <input id="sav-input" type="file" accept=".sav,.srm,.bin" hidden>
         <mdui-button id="btn-screenshot" variant="text" icon="screenshot_monitor" disabled>截图</mdui-button>
-        <mdui-button id="btn-mute" variant="text" icon="volume_up" disabled>静音</mdui-button>
       </div>
     </mdui-card>
+  </aside>
+</main>
 
-    <mdui-card class="panel">
-      <h2 class="panel-title"><mdui-icon name="tune"></mdui-icon>设置</h2>
+<footer class="footer">
+  <p>本页面不含任何游戏 ROM，请只载入你拥有或合法获取的 ROM。 · <a href="https://www.mdui.org/" target="_blank" rel="noreferrer">MDUI</a> · <a href="https://gbdev.io/pandocs/" target="_blank" rel="noreferrer">Pan Docs</a> · <a href="./docs/emulation-research.md">调研文档</a></p>
+</footer>
+
+<div id="side-backdrop" class="side-backdrop"></div>
+
+<mdui-dialog id="settings-dialog" icon="tune" headline="设置">
+  <mdui-tabs id="settings-tabs" value="display" class="settings-tabs">
+    <mdui-tab value="display">显示</mdui-tab>
+    <mdui-tab value="audio">操作</mdui-tab>
+    <mdui-tab value="keys">按键</mdui-tab>
+
+    <mdui-tab-panel slot="panel" value="display">
       <div class="field">
         <span class="field-label">画面色调</span>
         <mdui-select id="theme-select" value="dmg">
@@ -135,50 +147,53 @@
         </mdui-select>
       </div>
       <div class="field">
-        <span class="field-label">音量 <b id="volume-value">70</b></span>
-        <mdui-slider id="volume" min="0" max="100" value="70"></mdui-slider>
+        <span class="field-label">界面主题</span>
+        <mdui-select id="ui-theme" value="auto">
+          <mdui-menu-item value="auto">跟随系统</mdui-menu-item>
+          <mdui-menu-item value="light">浅色</mdui-menu-item>
+          <mdui-menu-item value="dark">深色</mdui-menu-item>
+        </mdui-select>
       </div>
-      <label class="switch-row">
-        <mdui-switch id="turbo"></mdui-switch>
-        <span>按住加速（Tab 键）</span>
-      </label>
       <label class="switch-row">
         <mdui-switch id="lcd-grid"></mdui-switch>
         <span>LCD 网格滤镜</span>
       </label>
-    </mdui-card>
+    </mdui-tab-panel>
 
-    <mdui-card class="panel">
-      <h2 class="panel-title"><mdui-icon name="keyboard"></mdui-icon>键盘</h2>
-      <mdui-list class="key-list">
-        <mdui-list-item headline="方向">方向键 / WASD</mdui-list-item>
-        <mdui-list-item headline="A">Z / J</mdui-list-item>
-        <mdui-list-item headline="B">X / K</mdui-list-item>
-        <mdui-list-item headline="Start">Enter</mdui-list-item>
-        <mdui-list-item headline="Select">Shift</mdui-list-item>
-      </mdui-list>
-      <p class="muted small-note">也支持标准映射的手柄（Gamepad API），按住 <span class="kbd">Tab</span> 加速。</p>
-    </mdui-card>
-  </aside>
-</main>
+    <mdui-tab-panel slot="panel" value="audio">
+      <div class="field">
+        <span class="field-label">音量 <b id="volume-value">70</b></span>
+        <mdui-slider id="volume" min="0" max="100" value="70"></mdui-slider>
+      </div>
+      <label class="switch-row">
+        <mdui-switch id="mute-switch"></mdui-switch>
+        <span>静音</span>
+      </label>
+      <label class="switch-row">
+        <mdui-switch id="turbo"></mdui-switch>
+        <span id="turbo-label">始终 2x 加速</span>
+      </label>
+    </mdui-tab-panel>
 
-<footer class="footer">
-  <p>本页面<strong>不包含、不下载、不内置任何游戏 ROM</strong>。你载入的 ROM 只会在本机浏览器内存中运行。</p>
-  <p>模拟器可自行实现，但游戏 ROM 受版权保护，请只载入你自己拥有或合法获取的 ROM；也不要分发 ROM 文件。</p>
-  <p>界面基于 <a href="https://www.mdui.org/" target="_blank" rel="noreferrer">MDUI</a>（Material Design 3，MIT）· 硬件资料来自
-    <a href="https://gbdev.io/pandocs/" target="_blank" rel="noreferrer">Pan Docs</a> · 项目调研见 <a href="./docs/emulation-research.md">docs/emulation-research.md</a></p>
-</footer>
-
-<div id="side-backdrop" class="side-backdrop"></div>
+    <mdui-tab-panel slot="panel" value="keys">
+      <div id="keybind-list" class="keybind-list"></div>
+      <div class="btn-row">
+        <mdui-button id="btn-reset-keys" variant="text" icon="restart_alt">恢复默认</mdui-button>
+      </div>
+      <p class="muted small-note">点「改」后按一个键即可绑定；再按同一键可移除，<span class="kbd">Esc</span> 取消。手柄使用标准映射。</p>
+    </mdui-tab-panel>
+  </mdui-tabs>
+  <mdui-button slot="action" variant="text" id="settings-close">完成</mdui-button>
+</mdui-dialog>
 
 <mdui-dialog id="help-dialog" icon="help_outline" headline="使用说明">
   <div class="dialog-body">
     <p>这是一个纯前端的 Game Boy / Game Boy Color 模拟器。<strong>本页面不含任何游戏 ROM</strong>，
     你需要自己提供 ROM 文件（拖到画面区域或点「载入 ROM」）。</p>
     <ul>
-      <li>键盘：方向键 / WASD 移动，<span class="kbd">Z</span> = A，<span class="kbd">X</span> = B，
-        <span class="kbd">Enter</span> = Start，<span class="kbd">Shift</span> = Select。</li>
-      <li>按住 <span class="kbd">Tab</span> 加速。</li>
+      <li>键盘默认：方向键 / WASD 移动，<span class="kbd">Z</span> = A，<span class="kbd">X</span> = B，
+        <span class="kbd">Enter</span> = Start，<span class="kbd">Shift</span> = Select，按住 <span class="kbd">Tab</span> 加速。</li>
+      <li>所有键位都可以在「设置 → 按键」里改，改完自动保存在本机；<span class="kbd">Esc</span> 可取消改键。</li>
       <li>存档位 1–3 保存在浏览器 IndexedDB 里；电池存档每 3 秒自动写入，并可导出 .sav。</li>
       <li>ROM 只在自己的浏览器内存里运行，不会上传到任何服务器。</li>
     </ul>

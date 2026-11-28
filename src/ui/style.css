@@ -421,14 +421,57 @@ mdui-top-app-bar {
   cursor: pointer;
 }
 
+/* ---------- settings tabs ---------- */
+.settings-tabs {
+  width: 100%;
+}
+
+.settings-tabs mdui-tab-panel {
+  padding-top: 12px;
+}
+
+.keybind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.kb-row {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 8px;
+}
+
+.kb-row.capturing {
+  background: rgba(var(--mdui-color-primary), 0.12);
+}
+
+.kb-label {
+  font-size: var(--mdui-typescale-body-small-size);
+  color: rgb(var(--mdui-color-on-surface-variant));
+}
+
+.kb-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 18px;
+}
+
+.kb-edit {
+  font-size: 12px;
+  padding: 0 10px;
+  min-height: 28px;
+}
+
 /* ---------- keyboard list ---------- */
 .key-list {
   padding: 0;
   margin: 0;
-}
-
-.key-list mdui-list-item {
-  --shape-corner: var(--mdui-shape-corner-small);
 }
 
 .small-note {
