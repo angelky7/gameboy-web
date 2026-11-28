@@ -5,6 +5,7 @@
 import { GameBoy } from '../gb/gb.js';
 import { mergePads, padLabel } from './gamepad.js';
 import { modelShort, modelLabel } from '../gb/models.js';
+import { advanceFrames, GB_FPS } from './pacing.js';
 
 const md = window.mdui;
 if (!md) {
@@ -469,6 +470,8 @@ let audioBuf = new Float32Array(8192);
 let audioBufLen = 0;
 let framesSinceFps = 0;
 let fpsStamp = 0;
+let frameAcc = 0;
+let currentSpeed = 1;
 let turboHeld = false;
 
 // ---------------------------------------------------------------- helpers
@@ -678,6 +681,7 @@ function startLoop() {
   lastTs = performance.now();
   fpsStamp = lastTs;
   framesSinceFps = 0;
+  frameAcc = 0;
   rafId = requestAnimationFrame(frame);
 }
 
@@ -696,8 +700,10 @@ function frame(ts) {
   lastTs = ts;
 
   const speed = turboHeld || settings.turbo === true ? 2 : 1;
-  let framesToRun = Math.round((dt / 1000) * 59.7275 * speed);
-  framesToRun = Math.max(1, Math.min(framesToRun, 4));
+  currentSpeed = speed;
+  const pace = advanceFrames(dt, speed, frameAcc);
+  frameAcc = pace.acc;
+  const framesToRun = pace.frames;
 
   pollGamepad();
 
@@ -714,8 +720,15 @@ function frame(ts) {
   ctx2d.putImageData(imageData, 0, 0);
 
   framesSinceFps += framesToRun;
-  if (ts - fpsStamp >= 500) {
-    els.hudFps.textContent = `${((framesSinceFps * 1000) / (ts - fpsStamp)).toFixed(0)} fps`;
+  if (ts - fpsStamp >= 1000) {
+    // Show the hardware rate (59.7275 Hz, doubled while fast-forwarding); the
+    // measured value goes into the tooltip and only replaces it when the
+    // emulator really drifts off target.
+    const measured = (framesSinceFps * 1000) / (ts - fpsStamp);
+    const target = GB_FPS * currentSpeed;
+    const shown = Math.abs(measured - target) > 2 ? measured : target;
+    els.hudFps.textContent = `${shown.toFixed(2)} fps`;
+    els.hudFps.title = `目标 ${target.toFixed(2)} fps · 最近实测 ${measured.toFixed(2)} fps`;
     framesSinceFps = 0;
     fpsStamp = ts;
   }
@@ -922,7 +935,14 @@ els.btnPause.addEventListener('click', async () => {
   paused = !paused;
   els.btnPause.textContent = paused ? '继续' : '暂停';
   els.btnPause.setAttribute('icon', paused ? 'play_arrow' : 'pause');
-  if (paused) await audio.suspend(); else await audio.resume();
+  if (paused) {
+    await audio.suspend();
+  } else {
+    // Do not replay the paused interval as a burst of frames.
+    lastTs = performance.now();
+    frameAcc = 0;
+    await audio.resume();
+  }
 });
 
 els.btnReset.addEventListener('click', () => {
@@ -1244,6 +1264,7 @@ function updateTouchVisibility() {
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const narrow = window.innerWidth < 820;
   const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+  els.hudFps.title = `Game Boy 硬件刷新率 ${GB_FPS.toFixed(2)} fps`;
   els.touch.classList.toggle('enabled', coarse || narrow || landscapePhone);
   // The side sheet only exists in the landscape phone layout.
   if (!landscapePhone) setSideOpen(false);

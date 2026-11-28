@@ -29,6 +29,9 @@ jobs:
       - name: Hardware models (DMG / MGB / SGB / CGB / AGB)
         run: node tools/model-test.mjs
 
+      - name: Frame pacing (30–240 Hz displays)
+        run: node tools/pacing-test.mjs
+
       - name: Fetch public hardware test ROMs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
