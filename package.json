@@ -1,6 +1,6 @@
 {
   "name": "gameboy-web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A browser Game Boy / Game Boy Color emulator that ships no ROMs; players load their own.",
   "type": "module",
   "private": true,

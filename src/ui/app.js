@@ -27,13 +27,149 @@ const MBC_NAMES = {
   0xfc: 'Camera（未支持）', 0xfd: 'TAMA5（未支持）', 0xfe: 'HuC3（未支持）', 0xff: 'HuC1（未支持）',
 };
 
-const KEYMAP = {
-  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-  KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
-  KeyZ: 'a', KeyJ: 'a', KeyX: 'b', KeyK: 'b',
-  Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select',
-  Backspace: 'select',
+// ---------------------------------------------------------------- key bindings
+const ACTION_LABELS = {
+  up: '上', down: '下', left: '左', right: '右',
+  a: 'A', b: 'B', start: 'Start', select: 'Select', turbo: '加速',
 };
+const ACTION_ORDER = ['up', 'down', 'left', 'right', 'a', 'b', 'start', 'select', 'turbo'];
+const DEFAULT_BINDINGS = {
+  up: ['ArrowUp', 'KeyW'],
+  down: ['ArrowDown', 'KeyS'],
+  left: ['ArrowLeft', 'KeyA'],
+  right: ['ArrowRight', 'KeyD'],
+  a: ['KeyZ', 'KeyJ'],
+  b: ['KeyX', 'KeyK'],
+  start: ['Enter'],
+  select: ['ShiftLeft', 'ShiftRight'],
+  turbo: ['Tab'],
+};
+const CODE_LABELS = {
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+  ShiftLeft: 'Shift L', ShiftRight: 'Shift R',
+  ControlLeft: 'Ctrl L', ControlRight: 'Ctrl R',
+  AltLeft: 'Alt L', AltRight: 'Alt R',
+  Space: '空格', Enter: 'Enter', Tab: 'Tab',
+  Backspace: '⌫', Escape: 'Esc',
+};
+
+let bindings = {};
+let codeToAction = new Map();
+let capturingAction = null;
+
+function normalizeBindings(raw) {
+  const out = {};
+  for (const action of ACTION_ORDER) {
+    const list = Array.isArray(raw && raw[action])
+      ? raw[action].filter((code) => typeof code === 'string' && code.length > 0)
+      : [];
+    out[action] = list.length ? [...new Set(list)].slice(0, 4) : [...DEFAULT_BINDINGS[action]];
+  }
+  return out;
+}
+
+function rebuildCodeMap() {
+  codeToAction = new Map();
+  for (const [action, codes] of Object.entries(bindings)) {
+    for (const code of codes) codeToAction.set(code, action);
+  }
+}
+
+function formatCode(code) {
+  if (CODE_LABELS[code]) return CODE_LABELS[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
+  return code;
+}
+
+function renderBindings() {
+  if (!els.keybindList) return;
+  els.keybindList.innerHTML = '';
+  for (const action of ACTION_ORDER) {
+    const row = document.createElement('div');
+    row.className = 'kb-row' + (capturingAction === action ? ' capturing' : '');
+    row.dataset.action = action;
+
+    const label = document.createElement('span');
+    label.className = 'kb-label';
+    label.textContent = ACTION_LABELS[action];
+
+    const keys = document.createElement('span');
+    keys.className = 'kb-keys';
+    for (const code of bindings[action]) {
+      const kbd = document.createElement('span');
+      kbd.className = 'kbd';
+      kbd.textContent = formatCode(code);
+      keys.appendChild(kbd);
+    }
+
+    const edit = document.createElement('mdui-button');
+    edit.className = 'kb-edit';
+    edit.setAttribute('variant', 'text');
+    edit.textContent = capturingAction === action ? '按键…' : '改';
+    edit.setAttribute('aria-label', `修改${ACTION_LABELS[action]}的按键`);
+    edit.addEventListener('click', () => startCapture(action));
+
+    row.append(label, keys, edit);
+    els.keybindList.appendChild(row);
+  }
+}
+
+function startCapture(action) {
+  capturingAction = action;
+  renderBindings();
+}
+
+function cancelCapture() {
+  if (!capturingAction) return;
+  capturingAction = null;
+  renderBindings();
+}
+
+function applyBinding(action, code) {
+  if (code === 'Escape') { cancelCapture(); return; }
+  const list = bindings[action];
+  const index = list.indexOf(code);
+
+  if (index >= 0) {
+    if (list.length <= 1) {
+      toast('每个动作至少保留一个按键');
+      return;
+    }
+    list.splice(index, 1);
+    toast(`已移除 ${formatCode(code)}（${ACTION_LABELS[action]}）`);
+  } else {
+    for (const [other, codes] of Object.entries(bindings)) {
+      if (other === action) continue;
+      const at = codes.indexOf(code);
+      if (at >= 0) {
+        if (codes.length <= 1) {
+          toast(`${formatCode(code)} 已绑给「${ACTION_LABELS[other]}」，先改掉那一项`);
+          return;
+        }
+        codes.splice(at, 1);
+      }
+    }
+    list.push(code);
+    toast(`已绑定 ${formatCode(code)} → ${ACTION_LABELS[action]}`);
+  }
+
+  setButton(action === 'turbo' ? 'turbo' : action, false);
+  rebuildCodeMap();
+  settings.bindings = bindings;
+  saveSettings();
+  cancelCapture();
+}
+
+function resetBindings() {
+  bindings = normalizeBindings(null);
+  settings.bindings = bindings;
+  rebuildCodeMap();
+  saveSettings();
+  cancelCapture();
+  toast('已恢复默认按键');
+}
 
 const el = (id) => document.getElementById(id);
 const els = {
@@ -54,10 +190,11 @@ const els = {
   btnExportSav: el('btn-export-sav'),
   btnImportSav: el('btn-import-sav'),
   btnScreenshot: el('btn-screenshot'),
-  btnMute: el('btn-mute'),
   btnFullscreen: el('btn-fullscreen'),
   btnHelp: el('btn-help'),
-  btnTheme: el('btn-theme'),
+  btnSettings: el('btn-settings'),
+  settingsDialog: el('settings-dialog'),
+  settingsClose: el('settings-close'),
   btnMenu: el('btn-menu'),
   side: el('side'),
   sideBackdrop: el('side-backdrop'),
@@ -66,10 +203,15 @@ const els = {
   savInput: el('sav-input'),
   themeSelect: el('theme-select'),
   scaleSelect: el('scale-select'),
+  uiTheme: el('ui-theme'),
   volume: el('volume'),
   volumeValue: el('volume-value'),
+  muteSwitch: el('mute-switch'),
   turbo: el('turbo'),
   lcdGrid: el('lcd-grid'),
+  keybindList: el('keybind-list'),
+  btnResetKeys: el('btn-reset-keys'),
+  settingsTabs: el('settings-tabs'),
   romInfo: el('rom-info'),
   recentWrap: el('recent-wrap'),
   recentList: el('recent-list'),
@@ -87,6 +229,7 @@ const settings = {
   volume: 70,
   turbo: false,
   lcdGrid: false,
+  bindings: null,    // filled by normalizeBindings()
 };
 
 function loadSettings() {
@@ -106,10 +249,6 @@ function saveSettings() {
 function applyUiTheme() {
   if (!md) return;
   md.setTheme(settings.uiTheme);
-  const icons = { light: 'light_mode', dark: 'dark_mode', auto: 'brightness_auto' };
-  const labels = { light: '当前浅色，点击切换为深色', dark: '当前深色，点击跟随系统', auto: '当前跟随系统，点击切换为浅色' };
-  els.btnTheme.setAttribute('icon', icons[settings.uiTheme]);
-  els.btnTheme.setAttribute('aria-label', labels[settings.uiTheme]);
 }
 
 // ---------------------------------------------------------------- IndexedDB
@@ -341,10 +480,11 @@ function setDisabled(node, disabled) {
 
 function setControlsEnabled(on) {
   for (const key of ['btnEject', 'btnPause', 'btnReset', 'btnSaveState', 'btnLoadState',
-    'btnExportSav', 'btnImportSav', 'btnScreenshot', 'btnMute']) {
+    'btnExportSav', 'btnImportSav', 'btnScreenshot']) {
     setDisabled(els[key], !on);
   }
   setDisabled(els.slotSelect, !on);
+  setDisabled(els.muteSwitch, !on);
   if (on) {
     setDisabled(els.btnExportSav, !(gb && gb.cart.hasBattery && gb.cart.ramSize > 0));
   }
@@ -401,6 +541,7 @@ async function loadRom(arrayBuffer, name, options = {}) {
   showOverlay(false);
   setSideOpen(false);
   els.screenHost.classList.add('running');
+  els.muteSwitch.checked = audio.muted;
   renderRomInfo(arrayBuffer.byteLength);
   setControlsEnabled(true);
   els.btnPause.textContent = '暂停';
@@ -577,23 +718,33 @@ function handleKeyboard(event, pressed) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (target && target.closest && target.closest('mdui-select, mdui-text-field')) return;
 
-  if (event.code === 'Tab') {
-    turboHeld = pressed;
+  if (capturingAction) {
+    if (!pressed) return;
     event.preventDefault();
+    if (event.code === 'Escape') cancelCapture();
+    else applyBinding(capturingAction, event.code);
     return;
   }
-  const button = KEYMAP[event.code];
-  if (!button) return;
+
+  const action = codeToAction.get(event.code);
+  if (!action) return;
   // Enter on a focused MDUI button would re-trigger it; keep the game mapping instead.
   event.preventDefault();
-  setButton(button, pressed);
+  if (action === 'turbo') {
+    turboHeld = pressed;
+    return;
+  }
+  setButton(action, pressed);
 }
 
 window.addEventListener('keydown', (e) => handleKeyboard(e, true));
 window.addEventListener('keyup', (e) => handleKeyboard(e, false));
 window.addEventListener('blur', () => {
-  for (const b of ['up', 'down', 'left', 'right', 'a', 'b', 'start', 'select']) setButton(b, false);
+  for (const action of ACTION_ORDER) {
+    if (action !== 'turbo') setButton(action, false);
+  }
   turboHeld = false;
+  cancelCapture();
 });
 
 // Touch controls (works for mdui-button, mdui-button-icon and mdui-fab)
@@ -775,10 +926,8 @@ els.btnScreenshot.addEventListener('click', () => {
   }, 'image/png');
 });
 
-els.btnMute.addEventListener('click', () => {
-  audio.setMuted(!audio.muted);
-  els.btnMute.textContent = audio.muted ? '取消静音' : '静音';
-  els.btnMute.setAttribute('icon', audio.muted ? 'volume_off' : 'volume_up');
+els.muteSwitch.addEventListener('change', () => {
+  audio.setMuted(!!els.muteSwitch.checked);
 });
 
 els.btnFullscreen.addEventListener('click', async () => {
@@ -788,13 +937,13 @@ els.btnFullscreen.addEventListener('click', async () => {
   } catch { toast('该浏览器不允许全屏'); }
 });
 
-els.btnTheme.addEventListener('click', () => {
-  const order = ['light', 'dark', 'auto'];
-  const next = order[(order.indexOf(settings.uiTheme) + 1) % order.length];
-  settings.uiTheme = next;
+els.uiTheme.addEventListener('change', () => {
+  settings.uiTheme = els.uiTheme.value;
   applyUiTheme();
   saveSettings();
 });
+
+els.btnResetKeys.addEventListener('click', () => resetBindings());
 
 els.volume.addEventListener('input', () => {
   settings.volume = Number(els.volume.value) || 0;
@@ -847,6 +996,16 @@ els.btnForget.addEventListener('click', async () => {
 els.btnHelp.addEventListener('click', () => {
   if (els.helpDialog) els.helpDialog.open = true;
 });
+
+els.btnSettings.addEventListener('click', () => {
+  if (els.settingsDialog) els.settingsDialog.open = true;
+});
+
+if (els.settingsClose) {
+  els.settingsClose.addEventListener('click', () => {
+    if (els.settingsDialog) els.settingsDialog.open = false;
+  });
+}
 
 els.btnMenu.addEventListener('click', () => {
   setSideOpen(!document.body.classList.contains('side-open'));
@@ -999,11 +1158,18 @@ async function boot() {
 
   els.themeSelect.value = settings.palette;
   els.scaleSelect.value = settings.scale;
+  els.uiTheme.value = settings.uiTheme;
   els.volume.value = settings.volume;
   els.volumeValue.textContent = String(settings.volume);
+  els.muteSwitch.checked = audio.muted;
   els.turbo.checked = settings.turbo;
   els.lcdGrid.checked = settings.lcdGrid;
   els.screenHost.classList.toggle('lcd-grid', settings.lcdGrid);
+
+  bindings = normalizeBindings(settings.bindings);
+  settings.bindings = bindings;
+  rebuildCodeMap();
+  renderBindings();
 
   updateTouchVisibility();
   setControlsEnabled(false);

@@ -38,6 +38,8 @@ const startUrl = flag('url', process.env.GB_TEST_URL || 'http://127.0.0.1:8099/'
 const settleMs = Number(flag('wait', 5000));
 const noRom = args.includes('--no-rom');
 const gridFlag = args.includes('--grid');
+const tabFlag = flag('tab', '');
+const dialogFlag = args.includes('--dialog');
 const themeFlag = flag('theme', '');
 const cropFlag = args.includes('--crop');
 const mobileFlag = flag('mobile', '');
@@ -244,6 +246,15 @@ async function main() {
       return true;
     })()`);
     await sleep(300);
+  }
+
+  if (tabFlag || dialogFlag) {
+    await cdp.evaluate(`(async () => {
+      document.getElementById('btn-settings').click();
+      ${tabFlag ? `document.getElementById('settings-tabs').value = ${JSON.stringify(tabFlag)};` : ''}
+      return true;
+    })()`);
+    await sleep(500);
   }
 
   await sleep(settleMs);
@@ -453,10 +464,59 @@ async function main() {
     return true;
   })()`);
 
-  ui.themeToggle = await cdp.evaluate(`(() => {
-    const before = document.getElementById('btn-theme').getAttribute('icon');
-    document.getElementById('btn-theme').click();
-    return { before, after: document.getElementById('btn-theme').getAttribute('icon') };
+  ui.themeToggle = await cdp.evaluate(`(async () => {
+    document.getElementById('btn-settings').click();
+    await new Promise((r) => setTimeout(r, 350));
+    const before = document.documentElement.className;
+    const s = document.getElementById('ui-theme');
+    s.value = 'dark';
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 250));
+    const after = document.documentElement.className;
+    s.value = 'auto';
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+    return { before, after, darkApplied: after.includes('mdui-theme-dark'), dialogOpen: document.getElementById('settings-dialog').open === true };
+  })()`);
+
+  // ---- key remapping ----
+  ui.keybind = await cdp.evaluate(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.getElementById('btn-settings').click();
+    await wait(300);
+    const tabs = document.getElementById('settings-tabs');
+    tabs.value = 'keys';
+    await wait(250);
+    const keysOf = (action) => [...document.querySelectorAll('.kb-row[data-action="' + action + '"] .kbd')].map((e) => e.textContent);
+    const before = keysOf('a');
+
+    // bind Q to A
+    document.querySelector('.kb-row[data-action="a"] .kb-edit').click();
+    await wait(120);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
+    await wait(200);
+    const afterAdd = keysOf('a');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
+    await wait(150);
+    const qHitsA = !!(window.__gb && (window.__gb.bus.joypad.buttonPressed & 0x10));
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ', bubbles: true }));
+
+    // remove Z from A
+    document.querySelector('.kb-row[data-action="a"] .kb-edit').click();
+    await wait(120);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', bubbles: true }));
+    await wait(200);
+    const afterRemove = keysOf('a');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', bubbles: true }));
+    await wait(150);
+    const zHitsA = !!(window.__gb && (window.__gb.bus.joypad.buttonPressed & 0x10));
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyZ', bubbles: true }));
+
+    document.getElementById('btn-reset-keys').click();
+    await wait(200);
+    const restored = keysOf('a');
+    return { before, afterAdd, afterRemove, qHitsA, zHitsA, restored };
   })()`);
 
   ui.sideSheet = await cdp.evaluate(`(() => {
