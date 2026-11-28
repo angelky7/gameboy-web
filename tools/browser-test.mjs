@@ -578,6 +578,11 @@ async function main() {
     hasSwap: !!document.getElementById('gp-swap'),
   })`);
 
+  ui.fps = await cdp.evaluate(`(() => {
+    const text = document.getElementById('hud-fps').textContent;
+    return { text, value: parseFloat(text) };
+  })()`);
+
   ui.model = await cdp.evaluate(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const before = document.getElementById('hud-mode').textContent;
