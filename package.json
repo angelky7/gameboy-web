@@ -1,0 +1,19 @@
+{
+  "name": "gameboy-web",
+  "version": "0.1.0",
+  "description": "A browser Game Boy / Game Boy Color emulator that ships no ROMs; players load their own.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node serve.mjs",
+    "build:testrom": "node tools/make-test-rom.mjs",
+    "test": "node tools/make-test-rom.mjs && node tools/selftest.mjs && node tools/mbc-test.mjs",
+    "test:blargg": "node tools/fetch-test-roms.mjs && node tools/run-rom.mjs test-roms/cpu_instrs.gb --frames 4000 --serial",
+    "test:timing": "node tools/run-rom.mjs test-roms/instr_timing.gb --frames 2500 && node tools/run-rom.mjs test-roms/mem_timing.gb --frames 3000",
+    "test:browser": "node tools/make-test-rom.mjs && node tools/browser-test.mjs build/test-rom.gb --wait 3000"
+  }
+}

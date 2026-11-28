@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Game Boy 网页模拟器 · 自带 ROM</title>
+<meta name="description" content="纯前端的 Game Boy / Game Boy Color 模拟器。本项目不包含任何游戏 ROM，请载入你自己的 ROM 文件。">
+<link rel="stylesheet" href="./src/ui/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕹️</text></svg>">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <canvas id="brand-dot" width="16" height="16" aria-hidden="true"></canvas>
+      <div>
+        <h1>Game Boy 网页模拟器</h1>
+        <p class="sub">零 ROM 内置 · 纯前端运行 · 支持 DMG / CGB</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-fullscreen" class="ghost" title="全屏">全屏</button>
+      <button id="btn-help" class="ghost" title="按键与说明">说明</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div id="screen-host" class="screen-host">
+        <canvas id="screen" width="160" height="144"></canvas>
+        <div id="drop-overlay" class="drop-overlay">
+          <div class="drop-inner">
+            <div class="drop-icon">＋</div>
+            <p class="drop-title">拖入 ROM，或点击选择文件</p>
+            <p class="drop-hint">.gb / .gbc　·　本页面不含任何游戏 ROM</p>
+            <input id="file-input" type="file" accept=".gb,.gbc,.bin" hidden>
+          </div>
+        </div>
+        <div id="toast" class="toast" hidden></div>
+      </div>
+
+      <div class="hud">
+        <span id="hud-title" class="hud-title">未载入 ROM</span>
+        <span class="hud-sep">·</span>
+        <span id="hud-mode" class="hud-dim">—</span>
+        <span class="hud-sep">·</span>
+        <span id="hud-fps" class="hud-dim">0 fps</span>
+      </div>
+
+      <div id="touch-controls" class="touch-controls" aria-hidden="true">
+        <div class="dpad">
+          <button class="pad up" data-button="up" aria-label="上">▲</button>
+          <button class="pad left" data-button="left" aria-label="左">◀</button>
+          <button class="pad right" data-button="right" aria-label="右">▶</button>
+          <button class="pad down" data-button="down" aria-label="下">▼</button>
+        </div>
+        <div class="ab">
+          <button class="round b" data-button="b" aria-label="B">B</button>
+          <button class="round a" data-button="a" aria-label="A">A</button>
+        </div>
+        <div class="startsel">
+          <button class="pill" data-button="select" aria-label="Select">SELECT</button>
+          <button class="pill" data-button="start" aria-label="Start">START</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>ROM</h2>
+        <div class="row">
+          <button id="btn-load" class="primary">载入 ROM…</button>
+          <button id="btn-eject" class="ghost" disabled>弹出</button>
+        </div>
+        <div id="rom-info" class="rom-info">
+          <p class="dim">尚未载入。支持拖拽文件到左侧屏幕区域。</p>
+        </div>
+        <div id="recent-wrap" class="recent-wrap" hidden>
+          <h3>最近载入（仅保存在本机浏览器）</h3>
+          <ul id="recent-list" class="recent-list"></ul>
+          <button id="btn-forget" class="ghost small">清除本机 ROM 副本</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>运行</h2>
+        <div class="row">
+          <button id="btn-pause" class="ghost" disabled>暂停</button>
+          <button id="btn-reset" class="ghost" disabled>重置</button>
+        </div>
+        <div class="row">
+          <button id="btn-save-state" class="ghost" disabled>存档</button>
+          <button id="btn-load-state" class="ghost" disabled>读档</button>
+          <select id="slot-select" aria-label="存档位">
+            <option value="1">存档位 1</option>
+            <option value="2">存档位 2</option>
+            <option value="3">存档位 3</option>
+          </select>
+        </div>
+        <div class="row">
+          <button id="btn-export-sav" class="ghost small" disabled>导出电池存档 .sav</button>
+          <button id="btn-import-sav" class="ghost small" disabled>导入 .sav</button>
+          <input id="sav-input" type="file" accept=".sav,.srm,.bin" hidden>
+        </div>
+        <div class="row">
+          <button id="btn-screenshot" class="ghost small" disabled>截图 PNG</button>
+          <button id="btn-mute" class="ghost small" disabled>静音</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>设置</h2>
+        <label class="field">
+          <span>画面色调</span>
+          <select id="theme-select">
+            <option value="dmg">DMG 绿</option>
+            <option value="pocket">Pocket 灰</option>
+            <option value="light">Light 蓝</option>
+            <option value="grayscale">灰度</option>
+            <option value="cgb">CGB 原色</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>缩放</span>
+          <select id="scale-select">
+            <option value="auto">自动</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+            <option value="4">4x</option>
+            <option value="5">5x</option>
+            <option value="6">6x</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>音量 <b id="volume-value">70</b></span>
+          <input id="volume" type="range" min="0" max="100" value="70">
+        </label>
+        <label class="field checkbox">
+          <input id="turbo" type="checkbox">
+          <span>按住加速（Tab 键）</span>
+        </label>
+        <label class="field checkbox">
+          <input id="lcd-grid" type="checkbox">
+          <span>LCD 网格滤镜</span>
+        </label>
+      </section>
+
+      <section class="panel legend">
+        <h2>键盘</h2>
+        <dl>
+          <div><dt>方向</dt><dd>方向键 / WASD</dd></div>
+          <div><dt>A</dt><dd>Z / J</dd></div>
+          <div><dt>B</dt><dd>X / K</dd></div>
+          <div><dt>Start</dt><dd>Enter</dd></div>
+          <div><dt>Select</dt><dd>Shift</dd></div>
+          <div><dt>加速</dt><dd>常按 Tab</dd></div>
+        </dl>
+        <p class="dim small-text">也支持标准映射的手柄（Gamepad API）。</p>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <p>本页面<strong>不包含、不下载、不内置任何游戏 ROM</strong>。你载入的 ROM 只会在本机浏览器内存中运行。</p>
+    <p class="dim">模拟器可自行实现，但游戏 ROM 受版权保护，请只载入你自己拥有或合法获取的 ROM；也不要分发 ROM 文件。</p>
+    <p class="dim">分支：<a href="https://gbdev.io/pandocs/" target="_blank" rel="noreferrer">Pan Docs</a> · <a href="./docs/emulation-research.md">本项目调研文档</a></p>
+  </footer>
+</div>
+
+<script type="module" src="./src/ui/app.js"></script>
+</body>
+</html>

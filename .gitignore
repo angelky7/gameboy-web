@@ -1,0 +1,17 @@
+# 本仓库不包含任何游戏 ROM。以下文件都属于你的本机资源，不要提交。
+*.gb
+*.gbc
+*.rom
+*.sav
+*.srm
+*.state
+*.zip
+test-roms/
+build/
+node_modules/
+.write-test.txt
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
