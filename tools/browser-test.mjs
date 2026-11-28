@@ -266,9 +266,10 @@ async function main() {
   await sleep(settleMs);
 
   const diagnostics = await cdp.evaluate(`({
-    files: document.getElementById('file-input').files.length,
+    files: (document.getElementById('file-input') || { files: [] }).files.length,
     toast: window.__gbLastToast || '',
     started: !!window.__gbStarted,
+    overlayText: (document.getElementById('drop-overlay') || { innerText: '' }).innerText.replace(/\\s+/g, ' ').trim().slice(0, 120),
   })`);
   diagnostics.injectedFiles = injected;
   diagnostics.startedViaTitle = started;
@@ -596,6 +597,15 @@ async function main() {
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await wait(1600);
     return { before, after, cgbWhileMgb, restored: document.getElementById('hud-mode').textContent };
+  })()`);
+
+  ui.gbaNotice = await cdp.evaluate(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const btn = document.getElementById('btn-eject');
+    if (btn && !btn.hasAttribute('disabled')) { btn.click(); await wait(400); }
+    const overlay = document.getElementById('drop-overlay');
+    const before = overlay.innerText.replace(/\\s+/g, ' ').trim().slice(0, 40);
+    return { overlayVisible: !overlay.classList.contains('hidden'), before };
   })()`);
 
   ui.scrollLock = await cdp.evaluate(`(async () => {

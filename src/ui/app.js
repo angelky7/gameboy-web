@@ -6,6 +6,7 @@ import { GameBoy } from '../gb/gb.js';
 import { mergePads, padLabel } from './gamepad.js';
 import { modelShort, modelLabel } from '../gb/models.js';
 import { advanceFrames, GB_FPS } from './pacing.js';
+import { sniffRom } from '../gb/sniff.js';
 
 const md = window.mdui;
 if (!md) {
@@ -523,6 +524,21 @@ async function loadRom(arrayBuffer, name, options = {}) {
   stopLoop();
   audio.flush();
 
+  // Identify the cartridge before the GB core can reject it, so a GBA ROM gets
+  // a clear explanation instead of "damaged ROM".
+  const bytesForSniff = new Uint8Array(arrayBuffer);
+  const sniffed = sniffRom(bytesForSniff, name);
+  if (sniffed.kind === 'gba') {
+    const title = sniffed.title ? `「${sniffed.title}」` : '';
+    toast(`这是 GBA ROM${title}，本模拟器只支持 GB / GBC，暂未实现 GBA 核心`, 6000);
+    showGbaNotice(name, sniffed.title);
+    return false;
+  }
+  if (sniffed.kind === 'unknown') {
+    toast('无法识别的文件：请确认是 Game Boy 的 .gb / .gbc ROM', 5000);
+    return false;
+  }
+
   let next;
   try {
     next = new GameBoy(new Uint8Array(arrayBuffer), { model: settings.model });
@@ -639,6 +655,30 @@ async function ejectRom() {
 
 function showOverlay(show) {
   els.dropOverlay.classList.toggle('hidden', !show);
+}
+
+// Explain the GBA limitation in the drop area itself, not only in a toast.
+function showGbaNotice(fileName, title) {
+  showOverlay(true);
+  const inner = els.dropOverlay.querySelector('.drop-inner');
+  if (!inner) return;
+  const label = title ? `「${title}」` : (fileName || '这个文件');
+  inner.innerHTML = `
+    <mdui-icon name="videogame_asset_off" class="drop-icon"></mdui-icon>
+    <p class="drop-title">这是 GBA ROM</p>
+    <p class="drop-hint">${escapeHtml(label)} 是 Game Boy Advance 游戏，本模拟器只支持 GB / GBC。<br>
+      两者的 CPU、显卡与卡带完全不同，需要独立的 GBA 核心。</p>
+    <mdui-button variant="filled" icon="folder_open" id="btn-pick-gba">换一个 GB / GBC ROM</mdui-button>
+    <input id="file-input-gba" type="file" accept=".gb,.gbc" hidden>`;
+  const pick = inner.querySelector('#btn-pick-gba');
+  const input = inner.querySelector('#file-input-gba');
+  pick.addEventListener('click', () => input.click());
+  input.addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const buffer = await file.arrayBuffer();
+    await loadRom(buffer, file.name);
+  });
 }
 
 // ---------------------------------------------------------------- info panel
@@ -903,7 +943,7 @@ async function handleDrop(event) {
   els.dropOverlay.classList.remove('dragging');
   const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
   if (!file) return;
-  if (!/\.(gb|gbc|bin)$/i.test(file.name)) {
+  if (!/\.(gb|gbc|bin|gba|agb)$/i.test(file.name)) {
     toast('请拖入 .gb 或 .gbc 文件', 3600);
     return;
   }
