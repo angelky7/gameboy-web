@@ -95,6 +95,8 @@ mdui-top-app-bar {
   border-radius: var(--screen-radius);
   box-shadow: var(--mdui-elevation-level3);
   overflow: hidden;
+  /* Rendered size of one emulated pixel; kept in sync by fitScreen(). */
+  --gb-pixel-scale: 3px;
 }
 
 #screen {
@@ -106,20 +108,43 @@ mdui-top-app-bar {
   background: #0f380f;
 }
 
-.screen-host.lcd-grid::after {
+/* LCD mask: exactly one dark line per emulated pixel row/column, so the grid
+   tightens and loosens with the integer zoom instead of beating against it.
+   Only drawn while a ROM is running, and never over the drop zone. */
+.screen-host.lcd-grid.running::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
+  z-index: 3;
   background-image:
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.1) 0 1px, rgba(0, 0, 0, 0) 1px 3px);
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.15) 0,
+      rgba(0, 0, 0, 0.15) min(1px, calc(var(--gb-pixel-scale) * 0.22)),
+      rgba(0, 0, 0, 0) min(1px, calc(var(--gb-pixel-scale) * 0.22)),
+      rgba(0, 0, 0, 0) var(--gb-pixel-scale)
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.09) 0,
+      rgba(0, 0, 0, 0.09) min(1px, calc(var(--gb-pixel-scale) * 0.18)),
+      rgba(0, 0, 0, 0) min(1px, calc(var(--gb-pixel-scale) * 0.18)),
+      rgba(0, 0, 0, 0) var(--gb-pixel-scale)
+    );
+}
+
+/* In fullscreen the canvas is stretched to an arbitrary, non-integer scale, so
+   a per-pixel mask would beat against it; hide it instead of looking wrong. */
+.screen-host:fullscreen.lcd-grid.running::after {
+  display: none;
 }
 
 /* ---------- drop overlay ---------- */
 .drop-overlay {
   position: absolute;
   inset: 0;
+  z-index: 4;
   display: grid;
   place-items: center;
   padding: 20px;

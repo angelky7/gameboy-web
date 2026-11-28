@@ -37,7 +37,9 @@ if (!romPath || !fs.existsSync(romPath)) {
 const startUrl = flag('url', process.env.GB_TEST_URL || 'http://127.0.0.1:8099/');
 const settleMs = Number(flag('wait', 5000));
 const noRom = args.includes('--no-rom');
+const gridFlag = args.includes('--grid');
 const themeFlag = flag('theme', '');
+const cropFlag = args.includes('--crop');
 const mobileFlag = flag('mobile', '');
 const namePrefix = flag('prefix', '');
 const shotPath = (name) => path.join(outDir, `${namePrefix}${name}`);
@@ -234,6 +236,16 @@ async function main() {
     await sleep(700);
   }
 
+  if (gridFlag) {
+    await cdp.evaluate(`(() => {
+      const s = document.getElementById('lcd-grid');
+      s.checked = true;
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(300);
+  }
+
   await sleep(settleMs);
 
   const diagnostics = await cdp.evaluate(`({
@@ -278,12 +290,21 @@ async function main() {
         if (offenders.length >= 6) break;
       }
     }
+    const screenHost = document.getElementById('screen-host');
+    const scaleVar = getComputedStyle(screenHost).getPropertyValue('--gb-pixel-scale').trim();
     return {
       innerW: window.innerWidth,
       innerH: window.innerHeight,
       orientation: window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait',
       appBar,
       screen,
+      grid: {
+        classes: screenHost.className,
+        pixelScaleVar: scaleVar,
+        canvasWidth: Math.round((document.getElementById('screen').getBoundingClientRect().width) * 100) / 100,
+        expectedScale: Math.round((document.getElementById('screen').getBoundingClientRect().width / 160) * 100) / 100,
+        afterExists: screenHost.classList.contains('lcd-grid') && screenHost.classList.contains('running'),
+      },
       touch,
       dpad,
       ab,
@@ -330,6 +351,22 @@ async function main() {
 
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   fs.writeFileSync(shotPath('browser-ui.png'), Buffer.from(shot.data, 'base64'));
+
+  if (cropFlag) {
+    const rect = await cdp.evaluate(`(() => {
+      const b = document.getElementById('screen-host').getBoundingClientRect();
+      return { x: b.x, y: b.y, w: b.width, h: b.height };
+    })()`);
+    const clip = {
+      x: Math.floor(rect.x),
+      y: Math.floor(rect.y),
+      width: Math.min(320, Math.floor(rect.w)),
+      height: Math.min(224, Math.floor(rect.h)),
+      scale: 1,
+    };
+    const crop = await cdp.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false });
+    fs.writeFileSync(shotPath('browser-crop.png'), Buffer.from(crop.data, 'base64'));
+  }
 
   // ---- UI smoke: save state, load state, theme switch, pause, reset ----
   const ui = {};
