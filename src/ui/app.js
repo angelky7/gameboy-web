@@ -1,17 +1,7 @@
 // Browser UI: ROM loading, canvas rendering, input, audio, saves.
-// Widgets are MDUI web components; dialogs and toasts use MDUI's functions.
 // No ROM data lives here; the user always supplies the file.
 
 import { GameBoy } from '../gb/gb.js';
-import { mergePads, padLabel } from './gamepad.js';
-import { modelShort, modelLabel } from '../gb/models.js';
-import { advanceFrames, GB_FPS } from './pacing.js';
-import { sniffRom } from '../gb/sniff.js';
-
-const md = window.mdui;
-if (!md) {
-  console.error('MDUI 未加载：请确认 vendor/mdui/mdui.global.js 可访问');
-}
 
 const THEMES = {
   dmg: [[0x9b, 0xbc, 0x0f], [0x8b, 0xac, 0x0f], [0x30, 0x62, 0x30], [0x0f, 0x38, 0x0f]],
@@ -27,153 +17,17 @@ const MBC_NAMES = {
   0x0f: 'MBC3+Timer+Battery', 0x10: 'MBC3+Timer+RAM+Battery', 0x11: 'MBC3',
   0x12: 'MBC3+RAM', 0x13: 'MBC3+RAM+Battery', 0x19: 'MBC5', 0x1a: 'MBC5+RAM',
   0x1b: 'MBC5+RAM+Battery', 0x1c: 'MBC5+Rumble', 0x1d: 'MBC5+Rumble+RAM',
-  0x1e: 'MBC5+Rumble+RAM+Battery', 0x20: 'MBC6（未支持）', 0x22: 'MBC7（未支持）',
-  0xfc: 'Camera（未支持）', 0xfd: 'TAMA5（未支持）', 0xfe: 'HuC3（未支持）', 0xff: 'HuC1（未支持）',
+  0x1e: 'MBC5+Rumble+RAM+Battery', 0x20: 'MBC6 (未支持)', 0x22: 'MBC7 (未支持)',
+  0xfc: 'Camera (未支持)', 0xfd: 'TAMA5 (未支持)', 0xfe: 'HuC3 (未支持)', 0xff: 'HuC1 (未支持)',
 };
 
-// ---------------------------------------------------------------- key bindings
-const ACTION_LABELS = {
-  up: '上', down: '下', left: '左', right: '右',
-  a: 'A', b: 'B', start: 'Start', select: 'Select', turbo: '加速',
+const KEYMAP = {
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
+  KeyZ: 'a', KeyJ: 'a', KeyX: 'b', KeyK: 'b',
+  Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select',
+  Backspace: 'select',
 };
-const ACTION_ORDER = ['up', 'down', 'left', 'right', 'a', 'b', 'start', 'select', 'turbo'];
-const DEFAULT_BINDINGS = {
-  up: ['ArrowUp', 'KeyW'],
-  down: ['ArrowDown', 'KeyS'],
-  left: ['ArrowLeft', 'KeyA'],
-  right: ['ArrowRight', 'KeyD'],
-  a: ['KeyZ', 'KeyJ'],
-  b: ['KeyX', 'KeyK'],
-  start: ['Enter'],
-  select: ['ShiftLeft', 'ShiftRight'],
-  turbo: ['Tab'],
-};
-const CODE_LABELS = {
-  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
-  ShiftLeft: '⇧L', ShiftRight: '⇧R',
-  ControlLeft: 'Ctrl L', ControlRight: 'Ctrl R',
-  AltLeft: 'Alt L', AltRight: 'Alt R',
-  Space: '空格', Enter: 'Enter', Tab: 'Tab',
-  Backspace: '⌫', Escape: 'Esc',
-};
-
-let bindings = {};
-let codeToAction = new Map();
-let capturingAction = null;
-
-function normalizeBindings(raw) {
-  const out = {};
-  for (const action of ACTION_ORDER) {
-    const list = Array.isArray(raw && raw[action])
-      ? raw[action].filter((code) => typeof code === 'string' && code.length > 0)
-      : [];
-    out[action] = list.length ? [...new Set(list)].slice(0, 4) : [...DEFAULT_BINDINGS[action]];
-  }
-  return out;
-}
-
-function rebuildCodeMap() {
-  codeToAction = new Map();
-  for (const [action, codes] of Object.entries(bindings)) {
-    for (const code of codes) codeToAction.set(code, action);
-  }
-}
-
-function formatCode(code) {
-  if (CODE_LABELS[code]) return CODE_LABELS[code];
-  if (code.startsWith('Key')) return code.slice(3);
-  if (code.startsWith('Digit')) return code.slice(5);
-  if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
-  return code;
-}
-
-function renderBindings() {
-  if (!els.keybindList) return;
-  els.keybindList.innerHTML = '';
-  for (const action of ACTION_ORDER) {
-    const row = document.createElement('div');
-    row.className = 'kb-row' + (capturingAction === action ? ' capturing' : '');
-    row.dataset.action = action;
-
-    const label = document.createElement('span');
-    label.className = 'kb-label';
-    label.textContent = ACTION_LABELS[action];
-
-    const keys = document.createElement('span');
-    keys.className = 'kb-keys';
-    for (const code of bindings[action]) {
-      const kbd = document.createElement('span');
-      kbd.className = 'kbd';
-      kbd.textContent = formatCode(code);
-      keys.appendChild(kbd);
-    }
-
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'kb-edit';
-    edit.textContent = capturingAction === action ? '按键…' : '改';
-    edit.setAttribute('aria-label', `修改${ACTION_LABELS[action]}的按键`);
-    edit.addEventListener('click', () => startCapture(action));
-
-    row.append(label, keys, edit);
-    els.keybindList.appendChild(row);
-  }
-}
-
-function startCapture(action) {
-  capturingAction = action;
-  renderBindings();
-}
-
-function cancelCapture() {
-  if (!capturingAction) return;
-  capturingAction = null;
-  renderBindings();
-}
-
-function applyBinding(action, code) {
-  if (code === 'Escape') { cancelCapture(); return; }
-  const list = bindings[action];
-  const index = list.indexOf(code);
-
-  if (index >= 0) {
-    if (list.length <= 1) {
-      toast('每个动作至少保留一个按键');
-      return;
-    }
-    list.splice(index, 1);
-    toast(`已移除 ${formatCode(code)}（${ACTION_LABELS[action]}）`);
-  } else {
-    for (const [other, codes] of Object.entries(bindings)) {
-      if (other === action) continue;
-      const at = codes.indexOf(code);
-      if (at >= 0) {
-        if (codes.length <= 1) {
-          toast(`${formatCode(code)} 已绑给「${ACTION_LABELS[other]}」，先改掉那一项`);
-          return;
-        }
-        codes.splice(at, 1);
-      }
-    }
-    list.push(code);
-    toast(`已绑定 ${formatCode(code)} → ${ACTION_LABELS[action]}`);
-  }
-
-  clearAction(action);
-  rebuildCodeMap();
-  settings.bindings = bindings;
-  saveSettings();
-  cancelCapture();
-}
-
-function resetBindings() {
-  bindings = normalizeBindings(null);
-  settings.bindings = bindings;
-  rebuildCodeMap();
-  saveSettings();
-  cancelCapture();
-  toast('已恢复默认按键');
-}
 
 const el = (id) => document.getElementById(id);
 const els = {
@@ -181,6 +35,7 @@ const els = {
   screenHost: el('screen-host'),
   dropOverlay: el('drop-overlay'),
   fileInput: el('file-input'),
+  toast: el('toast'),
   hudTitle: el('hud-title'),
   hudMode: el('hud-mode'),
   hudFps: el('hud-fps'),
@@ -194,52 +49,28 @@ const els = {
   btnExportSav: el('btn-export-sav'),
   btnImportSav: el('btn-import-sav'),
   btnScreenshot: el('btn-screenshot'),
+  btnMute: el('btn-mute'),
   btnFullscreen: el('btn-fullscreen'),
   btnHelp: el('btn-help'),
-  btnSettings: el('btn-settings'),
-  settingsDialog: el('settings-dialog'),
-  settingsClose: el('settings-close'),
-  btnTheme: el('btn-theme'),
-  btnMenu: el('btn-menu'),
-  side: el('side'),
-  sideBackdrop: el('side-backdrop'),
   btnForget: el('btn-forget'),
   slotSelect: el('slot-select'),
   savInput: el('sav-input'),
   themeSelect: el('theme-select'),
-  modelSelect: el('model-select'),
   scaleSelect: el('scale-select'),
-  uiTheme: null,  // kept for settings shape; the toggle lives in the app bar
   volume: el('volume'),
   volumeValue: el('volume-value'),
-  muteSwitch: el('mute-switch'),
-  gpStatus: el('gamepad-status'),
-  gpSwap: el('gp-swap'),
   turbo: el('turbo'),
   lcdGrid: el('lcd-grid'),
-  keybindList: el('keybind-list'),
-  btnResetKeys: el('btn-reset-keys'),
-  settingsTabs: el('settings-tabs'),
   romInfo: el('rom-info'),
   recentWrap: el('recent-wrap'),
   recentList: el('recent-list'),
-  helpDialog: el('help-dialog'),
-  helpClose: el('help-close'),
+  brandDot: el('brand-dot'),
 };
 
 // ---------------------------------------------------------------- settings
-const SETTINGS_KEY = 'gbweb.settings.v1.v2';
-const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 560px)';
+const SETTINGS_KEY = 'gbweb.settings.v1';
 const settings = {
-  model: 'auto',     // auto | dmg | mgb | sgb | cgb | agb
-  uiTheme: 'auto',   // light | dark | auto
-  palette: 'dmg',    // screen colour tone
-  scale: 'auto',
-  volume: 70,
-  turbo: false,
-  lcdGrid: false,
-  bindings: null,    // filled by normalizeBindings()
-  gamepadSwap: false,
+  theme: 'dmg', scale: 'auto', volume: 70, turbo: false, lcdGrid: false,
 };
 
 function loadSettings() {
@@ -247,28 +78,10 @@ function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) Object.assign(settings, JSON.parse(raw));
   } catch { /* ignore */ }
-  if (!['light', 'dark', 'auto'].includes(settings.uiTheme)) settings.uiTheme = 'auto';
-  if (!THEMES[settings.palette]) settings.palette = 'dmg';
-  settings.volume = Math.max(0, Math.min(100, Number(settings.volume) || 0));
 }
 
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* ignore */ }
-}
-
-function applyUiTheme() {
-  if (!md) return;
-  md.setTheme(settings.uiTheme);
-  const icons = { light: 'light_mode', dark: 'dark_mode', auto: 'brightness_auto' };
-  const labels = {
-    light: '当前浅色，点击切换为深色',
-    dark: '当前深色，点击跟随系统',
-    auto: '当前跟随系统，点击切换为浅色',
-  };
-  if (els.btnTheme) {
-    els.btnTheme.setAttribute('icon', icons[settings.uiTheme]);
-    els.btnTheme.setAttribute('aria-label', labels[settings.uiTheme]);
-  }
 }
 
 // ---------------------------------------------------------------- IndexedDB
@@ -363,8 +176,7 @@ class AudioEngine {
       });
       this.node.connect(this.gainNode);
       this.mode = 'worklet';
-    } catch (err) {
-      console.warn('AudioWorklet 不可用，回退到 ScriptProcessor：', err && (err.message || err));
+    } catch {
       try {
         this.node = this.ctx.createScriptProcessor(1024, 0, 2);
         this.node.onaudioprocess = (event) => this.fillScriptProcessor(event);
@@ -415,13 +227,13 @@ class AudioEngine {
     }
     const frames = samples.length / 2;
     const played = this.ctx.currentTime * this.sampleRate;
-    const queued = this.sentFrames - played;
+    let queued = this.sentFrames - played;
     if (queued > this.sampleRate * 0.35) {
       this.node.port.postMessage({ type: 'flush' });
       this.sentFrames = played;
       return;
     }
-    if (queued > this.sampleRate * 0.12) return;
+    if (queued > this.sampleRate * 0.12) return; // too far ahead, drop this frame
     this.sentFrames += frames;
     this.node.port.postMessage({ type: 'samples', samples }, [samples.buffer]);
   }
@@ -437,22 +249,18 @@ class AudioEngine {
   }
 
   async resume() {
-    if (this.ctx && this.ctx.state === 'suspended') {
-      try { await this.ctx.resume(); } catch { /* ignore */ }
-    }
+    if (this.ctx && this.ctx.state === 'suspended') await this.ctx.resume();
   }
 
   async suspend() {
-    if (this.ctx && this.ctx.state === 'running') {
-      try { await this.ctx.suspend(); } catch { /* ignore */ }
-    }
+    if (this.ctx && this.ctx.state === 'running') await this.ctx.suspend();
   }
 
   flush() {
     this.sentFrames = this.ctx ? this.ctx.currentTime * this.sampleRate : 0;
     this.scriptQueue.length = 0;
     this.scriptOffset = 0;
-    if (this.mode === 'worklet' && this.node) this.node.port.postMessage({ type: 'flush' });
+    if (this.mode === 'worklet') this.node.port.postMessage({ type: 'flush' });
   }
 }
 
@@ -462,7 +270,6 @@ const audio = new AudioEngine();
 let gb = null;
 let romHash = '';
 let romName = '';
-let lastRom = null;
 let running = false;
 let paused = false;
 let imageData = null;
@@ -471,20 +278,16 @@ let audioBuf = new Float32Array(8192);
 let audioBufLen = 0;
 let framesSinceFps = 0;
 let fpsStamp = 0;
-let frameAcc = 0;
-let currentSpeed = 1;
 let turboHeld = false;
 
 // ---------------------------------------------------------------- helpers
+let toastTimer = 0;
 function toast(message, ms = 2600) {
-  const text = String(message);
-  window.__gbLastToast = text;
-  if (!md) return;
-  try {
-    md.snackbar({ message: text, autoCloseDelay: ms });
-  } catch (err) {
-    console.warn('snackbar 失败：', err && (err.message || err));
-  }
+  els.toast.textContent = message;
+  els.toast.hidden = false;
+  els.toast.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, ms);
 }
 
 function hex(bytes) {
@@ -496,27 +299,12 @@ async function sha1Hex(arrayBuffer) {
   return hex(new Uint8Array(digest));
 }
 
-function setDisabled(node, disabled) {
-  if (!node) return;
-  node.toggleAttribute('disabled', !!disabled);
-}
-
 function setControlsEnabled(on) {
-  for (const key of ['btnEject', 'btnPause', 'btnReset', 'btnSaveState', 'btnLoadState',
-    'btnExportSav', 'btnImportSav', 'btnScreenshot']) {
-    setDisabled(els[key], !on);
+  for (const btn of [els.btnEject, els.btnPause, els.btnReset, els.btnSaveState,
+    els.btnLoadState, els.btnExportSav, els.btnImportSav, els.btnScreenshot, els.btnMute]) {
+    btn.disabled = !on;
   }
-  setDisabled(els.slotSelect, !on);
-  setDisabled(els.muteSwitch, !on);
-  if (on) {
-    setDisabled(els.btnExportSav, !(gb && gb.cart.hasBattery && gb.cart.ramSize > 0));
-  }
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
+  if (on) els.btnExportSav.disabled = !(gb && gb.cart.hasBattery && gb.cart.ramSize > 0);
 }
 
 // ---------------------------------------------------------------- loading
@@ -524,30 +312,9 @@ async function loadRom(arrayBuffer, name, options = {}) {
   stopLoop();
   audio.flush();
 
-  // Identify the cartridge before the GB core can reject it, so a GBA ROM gets
-  // a clear explanation instead of "damaged ROM".
-  const bytesForSniff = new Uint8Array(arrayBuffer);
-  const sniffed = sniffRom(bytesForSniff, name);
-  if (sniffed.kind === 'gba') {
-    const title = sniffed.title ? `「${sniffed.title}」` : '';
-    toast(`这是 GBA ROM${title}，本模拟器只支持 GB / GBC，暂未实现 GBA 核心`, 6000);
-    showGbaNotice(name, sniffed.title);
-    return false;
-  }
-  if (sniffed.kind === 'unknown') {
-    toast('无法识别的文件：请确认是 Game Boy 的 .gb / .gbc ROM', 5000);
-    return false;
-  }
-
   let next;
   try {
-    next = new GameBoy(new Uint8Array(arrayBuffer), { model: settings.model });
-    // A CGB-only cartridge cannot run on monochrome hardware; fall back so the
-    // user gets a working screen instead of a hang, and say so.
-    if (next.cart.cgbOnly && next.bus.model.kind !== 'cgb') {
-      toast(`「${next.cart.title || name}」仅支持 CGB，已切到 CGB 模式`, 4200);
-      next = new GameBoy(new Uint8Array(arrayBuffer), { model: 'cgb' });
-    }
+    next = new GameBoy(new Uint8Array(arrayBuffer));
   } catch (err) {
     toast(String(err.message || err), 4200);
     showOverlay(true);
@@ -556,17 +323,16 @@ async function loadRom(arrayBuffer, name, options = {}) {
 
   gb = next;
   romName = name || 'rom.gb';
-  window.__gb = gb; // dev/test hook
 
   imageData = new ImageData(new Uint8ClampedArray(gb.framebuffer.buffer), 160, 144);
   ctx2d = els.screen.getContext('2d');
 
-  gb.setDmgPalette(THEMES[settings.palette] || THEMES.dmg);
+  gb.setDmgPalette(THEMES[settings.theme] || THEMES.dmg);
   try {
     await audio.init();
     audio.setVolume(settings.volume / 100);
   } catch (err) {
-    console.warn('音频不可用，继续静音运行：', err && (err.message || err));
+    console.warn('audio unavailable, continuing muted:', err && (err.message || err));
   }
   gb.setSampleRate(audio.sampleRate);
   window.__gbAudioMode = audio.mode;
@@ -582,22 +348,18 @@ async function loadRom(arrayBuffer, name, options = {}) {
     }
   } catch { /* storage may be unavailable */ }
 
-  lastRom = { buffer: arrayBuffer.slice(0), name: romName, hash: romHash };
-
   showOverlay(false);
-  setSideOpen(false);
-  els.screenHost.classList.add('running');
-  els.muteSwitch.checked = audio.muted;
   renderRomInfo(arrayBuffer.byteLength);
   setControlsEnabled(true);
   els.btnPause.textContent = '暂停';
-  els.btnPause.setAttribute('icon', 'pause');
   paused = false;
 
   els.hudTitle.textContent = gb.cart.title || romName;
-  els.hudMode.textContent = `${modelShort(gb.bus.model.key)} · ${gb.cart.mbc.toUpperCase()}`;
+  els.hudMode.textContent = `${gb.bus.cgbMode ? 'CGB' : 'DMG'} · ${gb.cart.mbc.toUpperCase()}`;
+  els.btnEject.disabled = false;
 
   await audio.resume();
+  audio.setVolume(settings.volume / 100);
 
   if (!options.fromRecent) {
     persistRom(arrayBuffer, name);
@@ -606,11 +368,6 @@ async function loadRom(arrayBuffer, name, options = {}) {
   fitScreen();
   startLoop();
   return true;
-}
-
-async function reloadForModel() {
-  if (!lastRom) return;
-  await loadRom(lastRom.buffer.slice(0), lastRom.name, { hash: lastRom.hash, fromRecent: true });
 }
 
 async function persistRom(arrayBuffer, name) {
@@ -644,12 +401,12 @@ async function ejectRom() {
   gb = null;
   romHash = '';
   romName = '';
-  els.screenHost.classList.remove('running');
   els.hudTitle.textContent = '未载入 ROM';
   els.hudMode.textContent = '—';
   els.hudFps.textContent = '0 fps';
-  els.romInfo.innerHTML = '<p class="muted">尚未载入。支持拖拽文件到左侧画面区域。</p>';
+  els.romInfo.innerHTML = '<p class="dim">尚未载入。支持拖拽文件到左侧屏幕区域。</p>';
   setControlsEnabled(false);
+  els.btnEject.disabled = true;
   showOverlay(true);
 }
 
@@ -657,58 +414,31 @@ function showOverlay(show) {
   els.dropOverlay.classList.toggle('hidden', !show);
 }
 
-// Explain the GBA limitation in the drop area itself, not only in a toast.
-function showGbaNotice(fileName, title) {
-  showOverlay(true);
-  const inner = els.dropOverlay.querySelector('.drop-inner');
-  if (!inner) return;
-  const label = title ? `「${title}」` : (fileName || '这个文件');
-  inner.innerHTML = `
-    <mdui-icon name="videogame_asset_off" class="drop-icon"></mdui-icon>
-    <p class="drop-title">这是 GBA ROM</p>
-    <p class="drop-hint">${escapeHtml(label)} 是 Game Boy Advance 游戏，本模拟器只支持 GB / GBC。<br>
-      两者的 CPU、显卡与卡带完全不同，需要独立的 GBA 核心。</p>
-    <mdui-button variant="filled" icon="folder_open" id="btn-pick-gba">换一个 GB / GBC ROM</mdui-button>
-    <input id="file-input-gba" type="file" accept=".gb,.gbc" hidden>`;
-  const pick = inner.querySelector('#btn-pick-gba');
-  const input = inner.querySelector('#file-input-gba');
-  pick.addEventListener('click', () => input.click());
-  input.addEventListener('change', async (event) => {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    const buffer = await file.arrayBuffer();
-    await loadRom(buffer, file.name);
-  });
-}
-
 // ---------------------------------------------------------------- info panel
 function renderRomInfo(byteLength) {
   const cart = gb.cart;
-  const typeName = MBC_NAMES[cart.type] || `0x${cart.type.toString(16)}（未知）`;
+  const typeName = MBC_NAMES[cart.type] || `0x${cart.type.toString(16)} (未知)`;
   const checksumOk = cart.header.expectedHeaderChecksum === cart.header.actualHeaderChecksum;
-  const ramText = cart.ramSize >= 1024 ? `${(cart.ramSize / 1024).toFixed(0)} KB` : `${cart.ramSize} B`;
-  const cartMode = cart.isCgb ? (cart.cgbOnly ? 'CGB 专用' : 'CGB 兼容') : 'DMG 单色';
-  const title = cart.title || romName;
+  const ramKb = cart.ramSize >= 1024 ? `${(cart.ramSize / 1024).toFixed(0)} KB` : `${cart.ramSize} B`;
 
-  const chips = [
-    modelShort(gb.bus.model.key),
-    typeName,
-    checksumOk ? '头校验 OK' : '头校验不匹配',
-  ].map((text) => `<mdui-chip>${escapeHtml(text)}</mdui-chip>`).join('');
-
-  let html = `<div class="chips">${chips}</div>
-    <div class="info-grid">
-      <span class="info-label">标题</span><span class="info-value">${escapeHtml(title)}</span>
-      <span class="info-label">ROM</span><span class="info-value">${(byteLength / 1024).toFixed(0)} KB · ${cart.romBankCount} bank</span>
-      <span class="info-label">保存 RAM</span><span class="info-value">${ramText}${cart.hasBattery ? '（电池）' : '（无电池）'}${cart.hasRtc ? ' · RTC' : ''}</span>
-      <span class="info-label">硬件</span><span class="info-value">${escapeHtml(modelLabel(gb.bus.model.key))}</span>
-      <span class="info-label">卡带</span><span class="info-value">${cartMode}</span>
-    </div>`;
+  const lines = [];
+  lines.push(`<p><strong>${escapeHtml(cart.title || romName)}</strong></p>`);
+  lines.push(`<ul>`);
+  lines.push(`<li>ROM：${(byteLength / 1024).toFixed(0)} KB，${cart.romBankCount} 个 bank</li>`);
+  lines.push(`<li>卡带：${escapeHtml(typeName)}</li>`);
+  lines.push(`<li>存档 RAM：${ramKb}${cart.hasBattery ? '（电池存档）' : '（无电池）'}${cart.hasRtc ? '，含 RTC' : ''}</li>`);
+  lines.push(`<li>模式：${cart.isCgb ? (cart.cgbOnly ? 'CGB 专用' : 'CGB 兼容') : 'DMG（单色）'}</li>`);
+  lines.push(`<li>头校验：${checksumOk ? '正确' : '<span class="warn">不匹配（自制或修改过的 ROM，仍可运行）</span>'}</li>`);
+  lines.push(`</ul>`);
 
   if (cart.type === 0x20 || cart.type === 0x22 || cart.type >= 0xfc) {
-    html += '<p class="warn">该卡带类型本模拟器未实现，游戏可能无法正常运行。</p>';
+    lines.push('<p class="warn">该卡带类型本模拟器未实现，游戏可能无法正常运行。</p>');
   }
-  els.romInfo.innerHTML = html;
+  els.romInfo.innerHTML = lines.join('');
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 // ---------------------------------------------------------------- loop
@@ -721,7 +451,6 @@ function startLoop() {
   lastTs = performance.now();
   fpsStamp = lastTs;
   framesSinceFps = 0;
-  frameAcc = 0;
   rafId = requestAnimationFrame(frame);
 }
 
@@ -740,10 +469,8 @@ function frame(ts) {
   lastTs = ts;
 
   const speed = turboHeld || settings.turbo === true ? 2 : 1;
-  currentSpeed = speed;
-  const pace = advanceFrames(dt, speed, frameAcc);
-  frameAcc = pace.acc;
-  const framesToRun = pace.frames;
+  let framesToRun = Math.round((dt / 1000) * 59.7275 * speed);
+  framesToRun = Math.max(1, Math.min(framesToRun, 4));
 
   pollGamepad();
 
@@ -760,15 +487,8 @@ function frame(ts) {
   ctx2d.putImageData(imageData, 0, 0);
 
   framesSinceFps += framesToRun;
-  if (ts - fpsStamp >= 1000) {
-    // Show the hardware rate (59.7275 Hz, doubled while fast-forwarding); the
-    // measured value goes into the tooltip and only replaces it when the
-    // emulator really drifts off target.
-    const measured = (framesSinceFps * 1000) / (ts - fpsStamp);
-    const target = GB_FPS * currentSpeed;
-    const shown = Math.abs(measured - target) > 2 ? measured : target;
-    els.hudFps.textContent = `${shown.toFixed(2)} fps`;
-    els.hudFps.title = `目标 ${target.toFixed(2)} fps · 最近实测 ${measured.toFixed(2)} fps`;
+  if (ts - fpsStamp >= 500) {
+    els.hudFps.textContent = `${((framesSinceFps * 1000) / (ts - fpsStamp)).toFixed(0)} fps`;
     framesSinceFps = 0;
     fpsStamp = ts;
   }
@@ -798,75 +518,34 @@ function setButton(name, pressed) {
   gb.setButton(name, pressed);
 }
 
-// A button can be held by the keyboard, a controller and an on-screen pad at
-// once; track each source so releasing one does not lift the others.
-const inputSources = { key: new Set(), pad: new Set(), touch: new Set() };
-
-function refreshAction(action) {
-  if (!gb || !action) return;
-  const on = inputSources.key.has(action) || inputSources.pad.has(action) || inputSources.touch.has(action);
-  gb.setButton(action, on);
-}
-
-function setInput(source, action, pressed) {
-  if (!action) return;
-  const bucket = inputSources[source];
-  if (pressed) bucket.add(action);
-  else bucket.delete(action);
-  refreshAction(action);
-}
-
-function clearAction(action) {
-  for (const bucket of Object.values(inputSources)) bucket.delete(action);
-  setButton(action, false);
-}
-
-function clearAllInput() {
-  for (const bucket of Object.values(inputSources)) bucket.clear();
-  for (const action of ACTION_ORDER) {
-    if (action !== 'turbo') setButton(action, false);
-  }
-}
-
 function handleKeyboard(event, pressed) {
   if (event.repeat && pressed) return;
   const target = event.target;
-  const tag = target && target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (target && target.closest && target.closest('mdui-select, mdui-text-field')) return;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
 
-  if (capturingAction) {
-    if (!pressed) return;
-    event.preventDefault();
-    if (event.code === 'Escape') cancelCapture();
-    else applyBinding(capturingAction, event.code);
-    return;
-  }
-
-  const action = codeToAction.get(event.code);
-  if (!action) return;
-  // Enter on a focused MDUI button would re-trigger it; keep the game mapping instead.
-  event.preventDefault();
-  if (action === 'turbo') {
+  if (event.code === 'Tab') {
     turboHeld = pressed;
+    event.preventDefault();
     return;
   }
-  setInput('key', action, pressed);
+  const button = KEYMAP[event.code];
+  if (!button) return;
+  event.preventDefault();
+  setButton(button, pressed);
 }
 
 window.addEventListener('keydown', (e) => handleKeyboard(e, true));
 window.addEventListener('keyup', (e) => handleKeyboard(e, false));
 window.addEventListener('blur', () => {
-  clearAllInput();
+  for (const b of ['up', 'down', 'left', 'right', 'a', 'b', 'start', 'select']) setButton(b, false);
   turboHeld = false;
-  cancelCapture();
 });
 
-// Touch controls (works for mdui-button, mdui-button-icon and mdui-fab)
+// Touch controls
 for (const button of document.querySelectorAll('#touch-controls [data-button]')) {
   const name = button.dataset.button;
-  const press = (e) => { e.preventDefault(); setInput('touch', name, true); };
-  const release = (e) => { e.preventDefault(); setInput('touch', name, false); };
+  const press = (e) => { e.preventDefault(); setButton(name, true); };
+  const release = (e) => { e.preventDefault(); setButton(name, false); };
   button.addEventListener('pointerdown', press);
   button.addEventListener('pointerup', release);
   button.addEventListener('pointercancel', release);
@@ -874,53 +553,37 @@ for (const button of document.querySelectorAll('#touch-controls [data-button]'))
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-// Gamepad: brand-aware mapping (Xbox / PlayStation / Switch), left stick too.
-const padLatches = new Map();
-const padPrev = {};
-let gamepadStatusText = '';
+// Gamepad
+const gamepadState = {};
+const GAMEPAD_MAP = { 0: 'a', 1: 'b', 8: 'select', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 
 function pollGamepad() {
   if (!navigator.getGamepads) return;
-  const { merged, pads } = mergePads(navigator.getGamepads(), { swap: !!settings.gamepadSwap }, padLatches);
-
-  const label = pads.length
-    ? `已连接：${[...new Set(pads.map((pad) => padLabel(pad.id)))].join('、')}`
-    : '未检测到手柄 · 按一下手柄上的任意键即可连接';
-  if (label !== gamepadStatusText) {
-    gamepadStatusText = label;
-    if (els.gpStatus) els.gpStatus.textContent = label;
-  }
-
-  for (const action of ACTION_ORDER) {
-    if (action === 'turbo') continue;
-    const now = !!merged[action];
-    if (padPrev[action] === now) continue;
-    padPrev[action] = now;
-    setInput('pad', action, now);
+  const pads = navigator.getGamepads();
+  for (const pad of pads) {
+    if (!pad) continue;
+    const buttons = pad.buttons || [];
+    for (let i = 0; i < 16; i++) {
+      const name = GAMEPAD_MAP[i];
+      if (!name) continue;
+      const pressed = !!(buttons[i] && buttons[i].pressed);
+      if (gamepadState[`${pad.index}:${i}`] === pressed) continue;
+      gamepadState[`${pad.index}:${i}`] = pressed;
+      setButton(name, pressed);
+    }
   }
 }
-
-window.addEventListener('gamepadconnected', (event) => {
-  const pad = event.gamepad;
-  toast(`已连接：${padLabel(pad && pad.id)}`, 2600);
-  pollGamepad();
-});
-
-window.addEventListener('gamepaddisconnected', () => {
-  for (const action of Object.keys(padPrev)) delete padPrev[action];
-  pollGamepad();
-});
 
 // ---------------------------------------------------------------- UI wiring
 els.fileInput.addEventListener('change', async (event) => {
   const file = event.target.files && event.target.files[0];
-  if (!file) { console.warn('change 事件里没有文件'); return; }
+  if (!file) { console.warn('change event without a file'); return; }
   try {
     const buffer = await file.arrayBuffer();
     const ok = await loadRom(buffer, file.name);
-    if (!ok) console.warn('loadRom 拒绝了该文件');
+    if (!ok) console.warn('loadRom rejected the file');
   } catch (err) {
-    console.error('载入失败：', err);
+    console.error('load failed:', err);
     toast(`载入失败：${err && (err.message || err)}`, 5000);
   } finally {
     els.fileInput.value = '';
@@ -933,7 +596,6 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 els.btnLoad.addEventListener('click', () => els.fileInput.click());
-
 els.dropOverlay.addEventListener('click', () => {
   if (!gb) els.fileInput.click();
 });
@@ -943,16 +605,12 @@ async function handleDrop(event) {
   els.dropOverlay.classList.remove('dragging');
   const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
   if (!file) return;
-  if (!/\.(gb|gbc|bin|gba|agb)$/i.test(file.name)) {
+  if (!/\.(gb|gbc|bin)$/i.test(file.name)) {
     toast('请拖入 .gb 或 .gbc 文件', 3600);
     return;
   }
-  try {
-    const buffer = await file.arrayBuffer();
-    await loadRom(buffer, file.name);
-  } catch (err) {
-    toast(`载入失败：${err && (err.message || err)}`, 5000);
-  }
+  const buffer = await file.arrayBuffer();
+  await loadRom(buffer, file.name);
 }
 
 document.addEventListener('dragover', (e) => {
@@ -974,15 +632,7 @@ els.btnPause.addEventListener('click', async () => {
   if (!gb) return;
   paused = !paused;
   els.btnPause.textContent = paused ? '继续' : '暂停';
-  els.btnPause.setAttribute('icon', paused ? 'play_arrow' : 'pause');
-  if (paused) {
-    await audio.suspend();
-  } else {
-    // Do not replay the paused interval as a burst of frames.
-    lastTs = performance.now();
-    frameAcc = 0;
-    await audio.resume();
-  }
+  if (paused) await audio.suspend(); else await audio.resume();
 });
 
 els.btnReset.addEventListener('click', () => {
@@ -990,7 +640,7 @@ els.btnReset.addEventListener('click', () => {
   gb.reset();
   imageData = new ImageData(new Uint8ClampedArray(gb.framebuffer.buffer), 160, 144);
   ctx2d.putImageData(imageData, 0, 0);
-  gb.setDmgPalette(THEMES[settings.palette] || THEMES.dmg);
+  gb.setDmgPalette(THEMES[settings.theme] || THEMES.dmg);
   audio.flush();
   toast('已重置');
 });
@@ -1008,7 +658,7 @@ els.btnSaveState.addEventListener('click', async () => {
     });
     toast(`已存档到存档位 ${slot}`);
   } catch (err) {
-    toast(`存档失败：${err && (err.message || err)}`, 4000);
+    toast(`存档失败：${err.message || err}`, 4000);
   }
 });
 
@@ -1040,7 +690,6 @@ els.btnExportSav.addEventListener('click', () => {
 });
 
 els.btnImportSav.addEventListener('click', () => els.savInput.click());
-
 els.savInput.addEventListener('change', async (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file || !gb) return;
@@ -1064,8 +713,9 @@ els.btnScreenshot.addEventListener('click', () => {
   }, 'image/png');
 });
 
-els.muteSwitch.addEventListener('change', () => {
-  audio.setMuted(!!els.muteSwitch.checked);
+els.btnMute.addEventListener('click', () => {
+  audio.setMuted(!audio.muted);
+  els.btnMute.textContent = audio.muted ? '取消静音' : '静音';
 });
 
 els.btnFullscreen.addEventListener('click', async () => {
@@ -1075,36 +725,16 @@ els.btnFullscreen.addEventListener('click', async () => {
   } catch { toast('该浏览器不允许全屏'); }
 });
 
-els.btnTheme.addEventListener('click', () => {
-  const order = ['light', 'dark', 'auto'];
-  settings.uiTheme = order[(order.indexOf(settings.uiTheme) + 1) % order.length];
-  applyUiTheme();
-  saveSettings();
-});
-
-els.btnResetKeys.addEventListener('click', () => resetBindings());
-
-els.gpSwap.addEventListener('change', () => {
-  settings.gamepadSwap = !!els.gpSwap.checked;
-  saveSettings();
-});
-
 els.volume.addEventListener('input', () => {
-  settings.volume = Number(els.volume.value) || 0;
+  settings.volume = Number(els.volume.value);
   els.volumeValue.textContent = String(settings.volume);
   audio.setVolume(settings.volume / 100);
   saveSettings();
 });
 
-els.modelSelect.addEventListener('change', async () => {
-  settings.model = els.modelSelect.value;
-  saveSettings();
-  if (gb) await reloadForModel();
-});
-
 els.themeSelect.addEventListener('change', () => {
-  settings.palette = els.themeSelect.value;
-  if (gb) gb.setDmgPalette(THEMES[settings.palette] || THEMES.dmg);
+  settings.theme = els.themeSelect.value;
+  if (gb) gb.setDmgPalette(THEMES[settings.theme] || THEMES.dmg);
   saveSettings();
 });
 
@@ -1115,78 +745,51 @@ els.scaleSelect.addEventListener('change', () => {
 });
 
 els.turbo.addEventListener('change', () => {
-  settings.turbo = !!els.turbo.checked;
+  settings.turbo = els.turbo.checked;
   saveSettings();
 });
 
 els.lcdGrid.addEventListener('change', () => {
-  settings.lcdGrid = !!els.lcdGrid.checked;
+  settings.lcdGrid = els.lcdGrid.checked;
   els.screenHost.classList.toggle('lcd-grid', settings.lcdGrid);
   saveSettings();
 });
 
 els.btnForget.addEventListener('click', async () => {
-  if (!md) return;
-  try {
-    await md.confirm({
-      headline: '清除本机 ROM 副本？',
-      description: '只会删除浏览器 IndexedDB 里缓存的 ROM 文件，电池存档与存档位不受影响。',
-      confirmText: '清除',
-      cancelText: '取消',
-    });
-  } catch { return; }
   try {
     const roms = await idbAll('roms');
-    for (const rom of roms) await idbDelete('roms', rom.hash);
+    for (const r of roms) await idbDelete('roms', r.hash);
     await refreshRecent();
     toast('已清除本机保存的 ROM 副本');
   } catch { toast('清除失败'); }
 });
 
-els.btnHelp.addEventListener('click', () => {
-  if (els.helpDialog) {
-    els.helpDialog.open = true;
-    syncDialogScrollLock();
-  }
-});
+els.btnHelp.addEventListener('click', () => showHelp());
 
-els.btnSettings.addEventListener('click', () => {
-  if (els.settingsDialog) {
-    els.settingsDialog.open = true;
-    syncDialogScrollLock();
-  }
-});
-
-if (els.settingsClose) {
-  els.settingsClose.addEventListener('click', () => {
-    if (els.settingsDialog) {
-      els.settingsDialog.open = false;
-      syncDialogScrollLock();
-    }
-  });
+function showHelp() {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal">
+      <h2>使用说明</h2>
+      <p>这是一个纯前端的 Game Boy / Game Boy Color 模拟器。<strong>本页面不含任何游戏 ROM</strong>，
+      你需要自己提供 ROM 文件（拖到画面区域或点「载入 ROM…」）。</p>
+      <ul>
+        <li>键盘：方向键 / WASD 移动，<kbd>Z</kbd> = A，<kbd>X</kbd> = B，<kbd>Enter</kbd> = Start，<kbd>Shift</kbd> = Select。</li>
+        <li>按住 <kbd>Tab</kbd> 加速。</li>
+        <li>存档位 1–3 保存在浏览器 IndexedDB 里；电池存档会每 3 秒自动写入，并可导出 .sav。</li>
+        <li>ROM 只在自己的浏览器内存里运行，不会上传到任何服务器。</li>
+      </ul>
+      <p class="dim">模拟器本身是合法的，但游戏 ROM 受版权保护。请只载入你自己拥有或合法获取的 ROM，不要分发 ROM 文件。</p>
+      <div class="row" style="margin-top:14px">
+        <button id="help-close" class="primary">知道了</button>
+      </div>
+    </div>`;
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.querySelector('#help-close').addEventListener('click', close);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
 }
-
-// A dialog that is taller than the viewport scrolls internally. Without locking
-// the page behind it, the user sees two scrollbars (dialog + page) and the
-// wheel chains between them. MDUI exposes `mdui-lock-screen` for exactly this.
-function syncDialogScrollLock() {
-  const open = [...document.querySelectorAll('mdui-dialog')].some((dialog) => dialog.open === true);
-  document.documentElement.classList.toggle('mdui-lock-screen', open);
-}
-
-setInterval(syncDialogScrollLock, 250);
-
-els.btnMenu.addEventListener('click', () => {
-  setSideOpen(!document.body.classList.contains('side-open'));
-});
-
-if (els.sideBackdrop) {
-  els.sideBackdrop.addEventListener('click', () => setSideOpen(false));
-}
-
-els.helpClose.addEventListener('click', () => {
-  if (els.helpDialog) els.helpDialog.open = false;
-});
 
 function thumbDataUrl() {
   try {
@@ -1217,138 +820,101 @@ async function refreshRecent() {
   const top = roms.slice(0, 5);
   els.recentWrap.hidden = top.length === 0;
   els.recentList.innerHTML = '';
-
   for (const rom of top) {
-    const item = document.createElement('mdui-list-item');
-    item.setAttribute('icon', 'sports_esports');
-    item.setAttribute('headline', rom.title || rom.name);
-    item.setAttribute('description', `${(rom.size / 1024).toFixed(0)} KB · 点击载入`);
-
-    const del = document.createElement('mdui-button-icon');
-    del.setAttribute('slot', 'end-icon');
-    del.setAttribute('icon', 'delete');
-    del.setAttribute('aria-label', '移除');
-    del.addEventListener('click', async (event) => {
-      event.stopPropagation();
-      try {
-        await idbDelete('roms', rom.hash);
-        await refreshRecent();
-      } catch { /* ignore */ }
-    });
-    item.appendChild(del);
-
-    item.addEventListener('click', async () => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.className = 'open';
+    button.textContent = rom.title || rom.name;
+    button.title = '从本机重新载入';
+    button.addEventListener('click', async () => {
       const row = await idbGet('roms', rom.hash);
-      if (!row || !row.bytes) return;
+      if (!row) return;
       const buffer = row.bytes.buffer.slice(row.bytes.byteOffset, row.bytes.byteOffset + row.bytes.byteLength);
       await loadRom(buffer, row.name, { hash: row.hash, fromRecent: true });
     });
-
-    els.recentList.appendChild(item);
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = `${(rom.size / 1024).toFixed(0)}KB`;
+    const del = document.createElement('button');
+    del.className = 'ghost small';
+    del.textContent = '×';
+    del.title = '移除';
+    del.addEventListener('click', async () => {
+      await idbDelete('roms', rom.hash);
+      await refreshRecent();
+    });
+    li.append(button, meta, del);
+    els.recentList.appendChild(li);
   }
 }
 
 // ---------------------------------------------------------------- scale
 function fitScreen() {
-  const landscape = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+  const wrap = els.screenHost.parentElement;
+  const availW = Math.max(160, wrap.clientWidth);
+  const availH = Math.max(144, window.innerHeight - els.screenHost.getBoundingClientRect().top - (els.touch.classList.contains('enabled') ? 210 : 150));
   let scale;
-
   if (settings.scale === 'auto') {
-    if (landscape) {
-      // Pads sit either side of a centred screen: reserve their width and use
-      // the full height under the app bar.
-      const availW = Math.max(160, window.innerWidth - 330);
-      const availH = Math.max(144, window.innerHeight - 64 - 16);
-      scale = Math.floor(Math.min(availW / 160, availH / 144));
-    } else {
-      const wrap = els.screenHost.parentElement;
-      const availW = Math.max(160, (wrap ? wrap.clientWidth : window.innerWidth) - 8);
-      const stageTop = els.screenHost.parentElement.getBoundingClientRect().top
-        || els.screenHost.getBoundingClientRect().top || 84;
-      const touchH = els.touch.classList.contains('enabled')
-        ? els.touch.getBoundingClientRect().height + 14
-        : 0;
-      const availH = Math.max(144, window.innerHeight - stageTop - 26 - touchH - 12);
-      scale = Math.floor(Math.min(availW / 160, availH / 144));
-    }
+    scale = Math.floor(Math.min(availW / 160, availH / 144));
   } else {
     scale = Number(settings.scale) || 1;
   }
-
   scale = Math.max(1, Math.min(scale, 8));
   els.screenHost.style.width = `${160 * scale}px`;
   els.screenHost.style.height = `${144 * scale}px`;
-  updatePixelScale();
 }
 
-// The LCD mask needs the real rendered size of one emulated pixel: an integer
-// zoom makes it exact, and fullscreen (arbitrary stretch) still lines up.
-function updatePixelScale() {
-  const rect = els.screen.getBoundingClientRect();
-  if (rect.width > 0) {
-    els.screenHost.style.setProperty('--gb-pixel-scale', `${(rect.width / 160).toFixed(4)}px`);
+window.addEventListener('resize', fitScreen);
+
+// ---------------------------------------------------------------- brand icon
+function drawBrandDot() {
+  const c = els.brandDot;
+  c.width = 16;
+  c.height = 16;
+  const g = c.getContext('2d');
+  const art = [
+    '00000000',
+    '02222200',
+    '03333330',
+    '03111130',
+    '03133130',
+    '03111130',
+    '02222200',
+    '00000000',
+  ];
+  const palette = { 1: '#9bbc0f', 2: '#306230', 3: '#0f380f' };
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, 16, 16);
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const n = Number(art[y][x]);
+      if (!n) continue;
+      g.fillStyle = palette[n] || '#9bbc0f';
+      g.fillRect(x * 2, y * 2, 2, 2);
+    }
   }
-}
-
-document.addEventListener('fullscreenchange', () => {
-  requestAnimationFrame(updatePixelScale);
-});
-
-function setSideOpen(open) {
-  document.body.classList.toggle('side-open', !!open);
-}
-
-function updateTouchVisibility() {
-  // Base this on the primary pointer and the layout, not on "the device can
-  // touch" — a touchscreen laptop with a mouse should keep the desktop layout.
-  const coarse = window.matchMedia('(pointer: coarse)').matches;
-  const narrow = window.innerWidth < 820;
-  const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
-  els.hudFps.title = `Game Boy 硬件刷新率 ${GB_FPS.toFixed(2)} fps`;
-  els.touch.classList.toggle('enabled', coarse || narrow || landscapePhone);
-  // The side sheet only exists in the landscape phone layout.
-  if (!landscapePhone) setSideOpen(false);
-  fitScreen();
-}
-
-window.addEventListener('resize', updateTouchVisibility);
-window.addEventListener('orientationchange', () => setTimeout(updateTouchVisibility, 150));
-if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
-  window.screen.orientation.addEventListener('change', () => setTimeout(updateTouchVisibility, 150));
 }
 
 // ---------------------------------------------------------------- boot
 async function boot() {
   loadSettings();
-  applyUiTheme();
-
-  if (md) {
-    try { md.setColorScheme('#9bbc0f'); } catch (err) { console.warn('配色方案不可用：', err); }
-  }
-
-  els.themeSelect.value = settings.palette;
-  els.modelSelect.value = settings.model;
+  els.themeSelect.value = settings.theme;
   els.scaleSelect.value = settings.scale;
-  els.volume.value = settings.volume;
+  els.volume.value = String(settings.volume);
   els.volumeValue.textContent = String(settings.volume);
-  els.muteSwitch.checked = audio.muted;
-  els.gpSwap.checked = settings.gamepadSwap;
   els.turbo.checked = settings.turbo;
   els.lcdGrid.checked = settings.lcdGrid;
   els.screenHost.classList.toggle('lcd-grid', settings.lcdGrid);
 
-  bindings = normalizeBindings(settings.bindings);
-  settings.bindings = bindings;
-  rebuildCodeMap();
-  renderBindings();
-  pollGamepad();
+  els.touch.classList.toggle('enabled', window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 820);
 
-  updateTouchVisibility();
+  drawBrandDot();
+  fitScreen();
   setControlsEnabled(false);
   showOverlay(true);
   await refreshRecent();
 
-  // If a ROM was loaded before, offer it straight away.
+  // If the user previously loaded a ROM, offer it straight away.
   try {
     const roms = await idbAll('roms');
     roms.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
@@ -1364,12 +930,7 @@ async function boot() {
     if (gb && gb.cart.hasBattery) {
       const bytes = gb.exportBatteryRam();
       if (bytes) {
-        idbPut('battery', {
-          key: `${romHash}:battery`,
-          bytes: new Uint8Array(bytes),
-          rtc: gb.bus.cart.rtc,
-          savedAt: Date.now(),
-        }).catch(() => {});
+        idbPut('battery', { key: `${romHash}:battery`, bytes: new Uint8Array(bytes), rtc: gb.bus.cart.rtc, savedAt: Date.now() }).catch(() => {});
       }
     }
   });

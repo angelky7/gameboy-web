@@ -31,16 +31,15 @@ export class CPU {
     this.mCycles = 0;
   }
 
-  applyBootState(boot) {
-    if (!boot) return;
-    this.a = boot.a;
-    this.f = boot.f;
-    this.b = boot.b;
-    this.c = boot.c;
-    this.d = boot.d;
-    this.e = boot.e;
-    this.h = boot.h;
-    this.l = boot.l;
+  setCgbPostBoot() {
+    this.a = 0x11;
+    this.f = 0x80;
+    this.b = 0x00;
+    this.c = 0x00;
+    this.d = 0xff;
+    this.e = 0x56;
+    this.h = 0x00;
+    this.l = 0x0d;
     this.sp = 0xfffe;
     this.pc = 0x0100;
   }

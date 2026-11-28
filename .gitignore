@@ -15,5 +15,3 @@ node_modules/
 .DS_Store
 Thumbs.db
 desktop.ini
-# 本地放置的第三方游戏源码（不属于本仓库）
-tobutobugirl-src/
