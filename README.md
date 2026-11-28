@@ -2,6 +2,8 @@
 
 纯前端运行的 Game Boy / Game Boy Color 模拟器。**仓库里不包含任何一个游戏 ROM 或任天堂引导 ROM 的字节**——玩家必须自己拖入 ROM 才能玩；ROM 只在浏览器内存中运行，不会上传到任何服务器。
 
+**在线演示**：<https://angelky7.github.io/gameboy-web/> （GitHub Pages，纯静态）
+
 ![界面截图](docs/images/ui.png)
 
 *上图为真实运行状态（载入公开测试 ROM，60 fps）。界面用 [MDUI](https://www.mdui.org/) 的 Material Design 3 组件搭成，浅色 / 深色 / 跟随系统三态可切换。*
