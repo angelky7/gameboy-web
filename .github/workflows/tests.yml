@@ -26,6 +26,9 @@ jobs:
       - name: Gamepad mapping (Xbox / PlayStation / Switch)
         run: node tools/gamepad-test.mjs
 
+      - name: Hardware models (DMG / MGB / SGB / CGB / AGB)
+        run: node tools/model-test.mjs
+
       - name: Fetch public hardware test ROMs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

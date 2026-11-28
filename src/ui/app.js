@@ -4,6 +4,7 @@
 
 import { GameBoy } from '../gb/gb.js';
 import { mergePads, padLabel } from './gamepad.js';
+import { modelShort, modelLabel } from '../gb/models.js';
 
 const md = window.mdui;
 if (!md) {
@@ -204,6 +205,7 @@ const els = {
   slotSelect: el('slot-select'),
   savInput: el('sav-input'),
   themeSelect: el('theme-select'),
+  modelSelect: el('model-select'),
   scaleSelect: el('scale-select'),
   uiTheme: null,  // kept for settings shape; the toggle lives in the app bar
   volume: el('volume'),
@@ -227,6 +229,7 @@ const els = {
 const SETTINGS_KEY = 'gbweb.settings.v1.v2';
 const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 560px)';
 const settings = {
+  model: 'auto',     // auto | dmg | mgb | sgb | cgb | agb
   uiTheme: 'auto',   // light | dark | auto
   palette: 'dmg',    // screen colour tone
   scale: 'auto',
@@ -457,6 +460,7 @@ const audio = new AudioEngine();
 let gb = null;
 let romHash = '';
 let romName = '';
+let lastRom = null;
 let running = false;
 let paused = false;
 let imageData = null;
@@ -518,7 +522,13 @@ async function loadRom(arrayBuffer, name, options = {}) {
 
   let next;
   try {
-    next = new GameBoy(new Uint8Array(arrayBuffer));
+    next = new GameBoy(new Uint8Array(arrayBuffer), { model: settings.model });
+    // A CGB-only cartridge cannot run on monochrome hardware; fall back so the
+    // user gets a working screen instead of a hang, and say so.
+    if (next.cart.cgbOnly && next.bus.model.kind !== 'cgb') {
+      toast(`「${next.cart.title || name}」仅支持 CGB，已切到 CGB 模式`, 4200);
+      next = new GameBoy(new Uint8Array(arrayBuffer), { model: 'cgb' });
+    }
   } catch (err) {
     toast(String(err.message || err), 4200);
     showOverlay(true);
@@ -553,6 +563,8 @@ async function loadRom(arrayBuffer, name, options = {}) {
     }
   } catch { /* storage may be unavailable */ }
 
+  lastRom = { buffer: arrayBuffer.slice(0), name: romName, hash: romHash };
+
   showOverlay(false);
   setSideOpen(false);
   els.screenHost.classList.add('running');
@@ -564,7 +576,7 @@ async function loadRom(arrayBuffer, name, options = {}) {
   paused = false;
 
   els.hudTitle.textContent = gb.cart.title || romName;
-  els.hudMode.textContent = `${gb.bus.cgbMode ? 'CGB' : 'DMG'} · ${gb.cart.mbc.toUpperCase()}`;
+  els.hudMode.textContent = `${modelShort(gb.bus.model.key)} · ${gb.cart.mbc.toUpperCase()}`;
 
   await audio.resume();
 
@@ -575,6 +587,11 @@ async function loadRom(arrayBuffer, name, options = {}) {
   fitScreen();
   startLoop();
   return true;
+}
+
+async function reloadForModel() {
+  if (!lastRom) return;
+  await loadRom(lastRom.buffer.slice(0), lastRom.name, { hash: lastRom.hash, fromRecent: true });
 }
 
 async function persistRom(arrayBuffer, name) {
@@ -627,11 +644,11 @@ function renderRomInfo(byteLength) {
   const typeName = MBC_NAMES[cart.type] || `0x${cart.type.toString(16)}（未知）`;
   const checksumOk = cart.header.expectedHeaderChecksum === cart.header.actualHeaderChecksum;
   const ramText = cart.ramSize >= 1024 ? `${(cart.ramSize / 1024).toFixed(0)} KB` : `${cart.ramSize} B`;
-  const mode = cart.isCgb ? (cart.cgbOnly ? 'CGB 专用' : 'CGB 兼容') : 'DMG 单色';
+  const cartMode = cart.isCgb ? (cart.cgbOnly ? 'CGB 专用' : 'CGB 兼容') : 'DMG 单色';
   const title = cart.title || romName;
 
   const chips = [
-    mode,
+    modelShort(gb.bus.model.key),
     typeName,
     checksumOk ? '头校验 OK' : '头校验不匹配',
   ].map((text) => `<mdui-chip>${escapeHtml(text)}</mdui-chip>`).join('');
@@ -641,6 +658,8 @@ function renderRomInfo(byteLength) {
       <span class="info-label">标题</span><span class="info-value">${escapeHtml(title)}</span>
       <span class="info-label">ROM</span><span class="info-value">${(byteLength / 1024).toFixed(0)} KB · ${cart.romBankCount} bank</span>
       <span class="info-label">保存 RAM</span><span class="info-value">${ramText}${cart.hasBattery ? '（电池）' : '（无电池）'}${cart.hasRtc ? ' · RTC' : ''}</span>
+      <span class="info-label">硬件</span><span class="info-value">${escapeHtml(modelLabel(gb.bus.model.key))}</span>
+      <span class="info-label">卡带</span><span class="info-value">${cartMode}</span>
     </div>`;
 
   if (cart.type === 0x20 || cart.type === 0x22 || cart.type >= 0xfc) {
@@ -1017,6 +1036,12 @@ els.volume.addEventListener('input', () => {
   saveSettings();
 });
 
+els.modelSelect.addEventListener('change', async () => {
+  settings.model = els.modelSelect.value;
+  saveSettings();
+  if (gb) await reloadForModel();
+});
+
 els.themeSelect.addEventListener('change', () => {
   settings.palette = els.themeSelect.value;
   if (gb) gb.setDmgPalette(THEMES[settings.palette] || THEMES.dmg);
@@ -1241,6 +1266,7 @@ async function boot() {
   }
 
   els.themeSelect.value = settings.palette;
+  els.modelSelect.value = settings.model;
   els.scaleSelect.value = settings.scale;
   els.volume.value = settings.volume;
   els.volumeValue.textContent = String(settings.volume);
