@@ -32,6 +32,9 @@ jobs:
       - name: Frame pacing (30–240 Hz displays)
         run: node tools/pacing-test.mjs
 
+      - name: Cartridge sniffing (GB / GBC / GBA)
+        run: node tools/sniff-test.mjs
+
       - name: Fetch public hardware test ROMs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
