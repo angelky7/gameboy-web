@@ -31,11 +31,29 @@ body {
   flex: 1;
 }
 
+mdui-top-app-bar {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+#btn-menu {
+  display: none;
+}
+
+.side-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: rgba(var(--mdui-color-scrim), 0.32);
+}
+
 /* ---------- page grid ---------- */
 .page {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 84px 20px 24px;
+  /* MDUI's fixed top app bar already pads <body>, so only add a small gutter. */
+  padding: 20px calc(20px + env(safe-area-inset-right)) 24px calc(20px + env(safe-area-inset-left));
   display: grid;
   grid-template-columns: minmax(320px, 1fr) 380px;
   gap: 20px;
@@ -45,7 +63,9 @@ body {
 @media (max-width: 920px) {
   .page {
     grid-template-columns: 1fr;
-    padding-top: 76px;
+    padding-top: 12px;
+    padding-left: calc(12px + env(safe-area-inset-left));
+    padding-right: calc(12px + env(safe-area-inset-right));
   }
   .side { order: 2; }
 }
@@ -166,15 +186,27 @@ body {
 .touch-controls {
   display: none;
   width: 100%;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-end;
+  gap: 12px;
   touch-action: none;
   user-select: none;
 }
 
 .touch-controls.enabled {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
+  display: flex;
+  justify-content: space-between;
+}
+
+.pad-left,
+.pad-right {
+  flex: 0 0 auto;
+}
+
+.pad-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
 }
 
 .dpad {
@@ -430,4 +462,110 @@ body {
   width: auto;
   height: 100%;
   aspect-ratio: 10 / 9;
+}
+
+/* ---------- landscape phones: screen centred, pads on the sides ----------
+   Kept last so these rules win over the base .side / .stage declarations. */
+@media (orientation: landscape) and (max-height: 560px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    padding-top: 0 !important; /* the stage offsets itself by the 64px app bar */
+    box-sizing: border-box;
+  }
+
+  .page {
+    position: fixed;
+    inset: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+  }
+
+  .stage {
+    position: absolute;
+    top: calc(64px + env(safe-area-inset-top));
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .screen-shell {
+    width: auto;
+  }
+
+  .hud {
+    display: none;
+  }
+
+  .footer {
+    display: none;
+  }
+
+  .touch-controls.enabled {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 8px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  .touch-controls.enabled .pad-left,
+  .touch-controls.enabled .pad-right {
+    pointer-events: auto;
+  }
+
+  .pad-left {
+    align-self: flex-end;
+  }
+
+  .pad-right {
+    align-self: flex-end;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .startsel {
+    flex-direction: row;
+  }
+
+  .side {
+    display: none;
+  }
+
+  #btn-menu {
+    display: inline-flex;
+  }
+
+  body.side-open .side {
+    display: flex;
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top));
+    right: 0;
+    bottom: 0;
+    width: min(380px, 92vw);
+    overflow-y: auto;
+    padding: 12px;
+    gap: 12px;
+    background: rgb(var(--mdui-color-surface-container-lowest));
+    box-shadow: var(--mdui-elevation-level3);
+    z-index: 30;
+  }
+
+  body.side-open .side-backdrop {
+    display: block;
+  }
 }

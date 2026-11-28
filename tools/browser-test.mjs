@@ -199,6 +199,7 @@ async function main() {
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: mw, height: mh, deviceScaleFactor: 2, mobile: true,
     });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await sleep(600);
     await cdp.evaluate(`window.dispatchEvent(new Event('resize')); true`);
   }
@@ -252,6 +253,66 @@ async function main() {
     overlayHidden: document.getElementById('drop-overlay').classList.contains('hidden'),
     canvas: (() => { const c = document.getElementById('screen'); return { w: c.width, h: c.height }; })(),
   })`);
+
+  const layout = await cdp.evaluate(`(() => {
+    const rect = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
+    };
+    const overlap = (a, b) => !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+    const screen = rect('#screen-host');
+    const dpad = rect('.dpad');
+    const ab = rect('.ab');
+    const appBar = rect('mdui-top-app-bar');
+    const touch = rect('#touch-controls');
+    const side = document.getElementById('side');
+    const offenders = [];
+    for (const node of document.querySelectorAll('*')) {
+      const b = node.getBoundingClientRect();
+      if (b.width === 0 || b.height === 0) continue;
+      if (b.bottom > window.innerHeight + 1 || b.right > window.innerWidth + 1) {
+        offenders.push((node.id ? '#' + node.id : node.tagName.toLowerCase())
+          + ' +' + Math.round(b.right - window.innerWidth) + 'x +' + Math.round(b.bottom - window.innerHeight) + 'y');
+        if (offenders.length >= 6) break;
+      }
+    }
+    return {
+      innerW: window.innerWidth,
+      innerH: window.innerHeight,
+      orientation: window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait',
+      appBar,
+      screen,
+      touch,
+      dpad,
+      ab,
+      scrollH: document.documentElement.scrollHeight,
+      overflowY: document.documentElement.scrollHeight > window.innerHeight + 2,
+      touchInsideViewport: touch && getComputedStyle(document.getElementById('touch-controls')).display !== 'none'
+        ? touch.y >= 0 && touch.y + touch.h <= window.innerHeight + 1
+        : null,
+      screenInsideViewport: screen
+        ? screen.x >= 0 && screen.y >= 0 && screen.x + screen.w <= window.innerWidth + 1 && screen.y + screen.h <= window.innerHeight + 1
+        : null,
+      padsOverlapScreen: screen && dpad && ab ? (overlap(dpad, screen) || overlap(ab, screen)) : null,
+      touchDisplay: getComputedStyle(document.getElementById('touch-controls')).display,
+      media: {
+        coarse: window.matchMedia('(pointer: coarse)').matches,
+        anyCoarse: window.matchMedia('(any-pointer: coarse)').matches,
+        hoverNone: window.matchMedia('(hover: none)').matches,
+        maxTouchPoints: navigator.maxTouchPoints,
+      },
+      sideDisplay: side ? getComputedStyle(side).display : null,
+      menuDisplay: getComputedStyle(document.getElementById('btn-menu')).display,
+      docScroll: {
+        doc: document.documentElement.scrollHeight,
+        body: document.body.scrollHeight,
+        client: document.documentElement.clientHeight,
+      },
+      offenders,
+    };
+  })()`);
 
   const mdui = await cdp.evaluate(`({
     present: !!window.mdui,
@@ -360,13 +421,25 @@ async function main() {
     document.getElementById('btn-theme').click();
     return { before, after: document.getElementById('btn-theme').getAttribute('icon') };
   })()`);
+
+  ui.sideSheet = await cdp.evaluate(`(() => {
+    const btn = document.getElementById('btn-menu');
+    if (!btn || getComputedStyle(btn).display === 'none') return { skipped: true };
+    const side = document.getElementById('side');
+    btn.click();
+    const open = getComputedStyle(side).display !== 'none';
+    const backdrop = document.getElementById('side-backdrop');
+    if (backdrop) backdrop.click();
+    const closed = getComputedStyle(side).display === 'none';
+    return { open, closed };
+  })()`);
   }
 
   const audioMode = await cdp.evaluate(`(async () => {
     try { return window.__gbAudioMode || 'unknown'; } catch { return 'unknown'; }
   })()`);
 
-  console.log(JSON.stringify({ diagnostics, hud, mdui, ui, audioMode, consoleLogs: cdp.consoleLogs, exceptions: cdp.exceptions }, null, 2));
+  console.log(JSON.stringify({ diagnostics, hud, layout, mdui, ui, audioMode, consoleLogs: cdp.consoleLogs, exceptions: cdp.exceptions }, null, 2));
 
   await cdp.send('Page.close').catch(() => {});
   cdp.ws.close?.();

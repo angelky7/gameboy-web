@@ -14,6 +14,7 @@
 <body>
 
 <mdui-top-app-bar>
+  <mdui-button-icon id="btn-menu" icon="menu" aria-label="设置面板"></mdui-button-icon>
   <mdui-icon name="sports_esports" class="app-bar-icon"></mdui-icon>
   <mdui-top-app-bar-title>Game Boy 网页模拟器</mdui-top-app-bar-title>
   <div class="app-bar-spacer"></div>
@@ -47,24 +48,28 @@
     </div>
 
     <div id="touch-controls" class="touch-controls">
-      <div class="dpad">
-        <mdui-button-icon class="dpad-up" data-button="up" icon="arrow_upward" aria-label="上"></mdui-button-icon>
-        <mdui-button-icon class="dpad-left" data-button="left" icon="arrow_back" aria-label="左"></mdui-button-icon>
-        <mdui-button-icon class="dpad-right" data-button="right" icon="arrow_forward" aria-label="右"></mdui-button-icon>
-        <mdui-button-icon class="dpad-down" data-button="down" icon="arrow_downward" aria-label="下"></mdui-button-icon>
+      <div class="pad-left">
+        <div class="dpad">
+          <mdui-button-icon class="dpad-up" data-button="up" icon="arrow_upward" aria-label="上"></mdui-button-icon>
+          <mdui-button-icon class="dpad-left" data-button="left" icon="arrow_back" aria-label="左"></mdui-button-icon>
+          <mdui-button-icon class="dpad-right" data-button="right" icon="arrow_forward" aria-label="右"></mdui-button-icon>
+          <mdui-button-icon class="dpad-down" data-button="down" icon="arrow_downward" aria-label="下"></mdui-button-icon>
+        </div>
       </div>
-      <div class="ab">
-        <mdui-button variant="tonal" class="round-btn" data-button="b" aria-label="B">B</mdui-button>
-        <mdui-button variant="filled" class="round-btn" data-button="a" aria-label="A">A</mdui-button>
-      </div>
-      <div class="startsel">
-        <mdui-button variant="tonal" data-button="select">SELECT</mdui-button>
-        <mdui-button variant="tonal" data-button="start">START</mdui-button>
+      <div class="pad-right">
+        <div class="ab">
+          <mdui-button variant="tonal" class="round-btn" data-button="b" aria-label="B">B</mdui-button>
+          <mdui-button variant="filled" class="round-btn" data-button="a" aria-label="A">A</mdui-button>
+        </div>
+        <div class="startsel">
+          <mdui-button variant="tonal" data-button="select">SELECT</mdui-button>
+          <mdui-button variant="tonal" data-button="start">START</mdui-button>
+        </div>
       </div>
     </div>
   </section>
 
-  <aside class="side">
+  <aside id="side" class="side">
     <mdui-card class="panel">
       <h2 class="panel-title"><mdui-icon name="memory"></mdui-icon>卡带</h2>
       <div class="btn-row">
@@ -163,6 +168,8 @@
   <p>界面基于 <a href="https://www.mdui.org/" target="_blank" rel="noreferrer">MDUI</a>（Material Design 3，MIT）· 硬件资料来自
     <a href="https://gbdev.io/pandocs/" target="_blank" rel="noreferrer">Pan Docs</a> · 项目调研见 <a href="./docs/emulation-research.md">docs/emulation-research.md</a></p>
 </footer>
+
+<div id="side-backdrop" class="side-backdrop"></div>
 
 <mdui-dialog id="help-dialog" icon="help_outline" headline="使用说明">
   <div class="dialog-body">
