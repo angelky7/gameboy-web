@@ -76,9 +76,41 @@ async function main() {
     console.log(`existing ${branch} head: ${existingHead}`);
   }
 
-  // Only replay commits the remote does not have yet. Replaying from the root
-  // would duplicate the whole history on top of the existing head.
-  const range = existingHead ? `${existingHead}..HEAD` : 'HEAD';
+  // Figure out where to start replaying.
+  //
+  // The API rebuilds commit objects server-side, so a commit pushed through it
+  // never has the same SHA as the local one. To avoid rewriting the whole
+  // history on every push, compare *trees*: if the remote head's tree equals a
+  // local commit's tree, that local commit is the real base.
+  let range = 'HEAD';
+  let parentSha = existingHead;
+  if (existingHead) {
+    let remoteTree = null;
+    try {
+      const headInfo = await api('GET', `/repos/${owner}/${repo}/git/commits/${existingHead}`);
+      remoteTree = headInfo.data.tree.sha;
+    } catch { /* fall through to the brute-force path */ }
+
+    let baseLocal = null;
+    if (remoteTree) {
+      const localCommits = git(['rev-list', 'HEAD']).trim().split('\n').filter(Boolean);
+      for (const sha of localCommits) {
+        const tree = git(['rev-parse', `${sha}^{tree}`]).trim();
+        if (tree === remoteTree) { baseLocal = sha; break; }
+      }
+    }
+
+    if (baseLocal === git(['rev-parse', 'HEAD']).trim()) {
+      console.log('remote already has this tree: nothing to push');
+      return;
+    }
+    if (baseLocal) {
+      range = `${baseLocal}..HEAD`;
+      console.log(`remote tree matches local ${baseLocal.slice(0, 8)}; replaying commits after it`);
+    } else {
+      console.log(`remote head ${existingHead.slice(0, 8)} has no local counterpart; replaying all commits`);
+    }
+  }
   const commits = git(['rev-list', '--reverse', range]).trim().split('\n').filter(Boolean);
   if (commits.length === 0) {
     console.log('nothing to push: remote is already up to date');
@@ -87,7 +119,6 @@ async function main() {
   console.log(`replaying ${commits.length} local commit(s)`);
 
   const blobCache = new Map(); // local blob sha -> remote blob sha (identical content => identical sha)
-  let parentSha = existingHead;
   let lastCommit = null;
 
   for (const commit of commits) {
