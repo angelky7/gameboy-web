@@ -593,8 +593,9 @@ mdui-top-app-bar {
   display: flex;
   align-items: center;
   gap: calc(var(--pad-size) * 0.24);
-  /* rotate the pair so B sits lower-left and A upper-right, like the console */
-  transform: rotate(-25deg);
+  /* A sits upper-right, B lower-left. Offsetting them vertically (instead of
+     rotating the pair) avoids transformed overflow, which browsers count as
+     scrollable area and would add a horizontal scrollbar. */
 }
 
 .face-btn {
@@ -612,26 +613,25 @@ mdui-top-app-bar {
     0 1px 1px rgba(255, 255, 255, 0.3) inset,
     0 -2px 4px rgba(0, 0, 0, 0.35) inset,
     0 3px 5px rgba(0, 0, 0, 0.3);
-  /* keep the label upright while the pair is rotated */
   display: grid;
   place-items: center;
 }
 
 .face-btn:active {
   background: radial-gradient(circle at 34% 28%, #b32f45, #851026 68%, #5a081c);
-  transform: translateY(1px);
+  transform: translateY(calc(var(--face-shift, 0px) + 1px));
 }
 
-.face-b { transform: rotate(25deg); }
-.face-a { transform: rotate(25deg); }
+/* The diagonal: B drops, A rises. */
+.face-b { --face-shift: calc(var(--pad-size) * 0.18); transform: translateY(var(--face-shift)); }
+.face-a { --face-shift: calc(var(--pad-size) * -0.18); transform: translateY(var(--face-shift)); }
 
-/* --- SELECT / START: slanted pills --- */
+/* --- SELECT / START: small pills --- */
 .startsel {
   flex: 0 0 auto;
   display: flex;
   gap: calc(var(--pad-size) * 0.16);
   align-items: center;
-  transform: rotate(-25deg);
 }
 
 .pill-btn {
@@ -1148,6 +1148,9 @@ body.side-open .side-backdrop {
     top: 8px;
     left: 18px;
     right: 18px;
+    /* The base rule sets width: 100%, which would ignore left/right and push the
+       strip past the body (a 8px horizontal overflow on phones). */
+    width: auto;
     padding: 0;
   }
 
@@ -1170,8 +1173,9 @@ body.side-open .side-backdrop {
     align-self: start;
     flex-direction: row;
     margin: 0;
-    transform: rotate(-18deg);
     gap: 8px;
+    /* Not rotated: a rotated box counts as scroll overflow and adds a scrollbar. */
+    transform: none;
   }
 
   .pill-btn {
@@ -1244,6 +1248,7 @@ body.side-open .side-backdrop {
     top: 4px;
     left: 12px;
     right: 12px;
+    width: auto;
   }
 
   .hud {
@@ -1251,6 +1256,6 @@ body.side-open .side-backdrop {
   }
 
   .startsel {
-    transform: rotate(-18deg) scale(0.9);
+    transform: none;
   }
 }

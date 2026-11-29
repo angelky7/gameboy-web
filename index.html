@@ -172,6 +172,7 @@
     <mdui-tab value="display">显示</mdui-tab>
     <mdui-tab value="audio">操作</mdui-tab>
     <mdui-tab value="keys">按键</mdui-tab>
+    <mdui-tab value="device">设备</mdui-tab>
 
     <mdui-tab-panel slot="panel" value="display">
       <div class="field">
@@ -214,20 +215,6 @@
 
     <mdui-tab-panel slot="panel" value="audio">
       <div class="field">
-        <span class="field-label">Boot ROM</span>
-        <mdui-select id="bootrom-mode" value="auto">
-          <mdui-menu-item value="auto">自动（内置开源 bootix）</mdui-menu-item>
-          <mdui-menu-item value="none">不用（直接跳到卡带入口）</mdui-menu-item>
-          <mdui-menu-item value="custom">使用我自己的 boot ROM</mdui-menu-item>
-        </mdui-select>
-        <p class="gp-status" id="bootrom-status">内置 bootix（MIT）· DMG / Pocket 可用</p>
-        <div class="btn-row">
-          <mdui-button id="btn-bootrom" variant="text" icon="upload_file">选择 boot ROM</mdui-button>
-          <mdui-button id="btn-bootrom-clear" variant="text" icon="delete" disabled>移除</mdui-button>
-          <input id="bootrom-input" type="file" accept=".bin,.rom,.gb,.gbc" hidden>
-        </div>
-      </div>
-      <div class="field">
         <span class="field-label">左侧方向键</span>
         <mdui-select id="dpad-style" value="dpad">
           <mdui-menu-item value="dpad">十字键</mdui-menu-item>
@@ -246,14 +233,31 @@
         <mdui-switch id="turbo"></mdui-switch>
         <span id="turbo-label">始终 2x 加速</span>
       </label>
+    </mdui-tab-panel>
+
+    <mdui-tab-panel slot="panel" value="device">
       <div class="field">
         <span class="field-label">手柄</span>
         <p class="gp-status" id="gamepad-status">未检测到手柄 · 按一下手柄上的任意键即可连接</p>
+        <label class="switch-row">
+          <mdui-switch id="gp-swap"></mdui-switch>
+          <span>A/B 反转（Nintendo 布局会自动识别）</span>
+        </label>
       </div>
-      <label class="switch-row">
-        <mdui-switch id="gp-swap"></mdui-switch>
-        <span>A/B 反转（Nintendo 布局会自动识别）</span>
-      </label>
+      <div class="field">
+        <span class="field-label">Boot ROM</span>
+        <mdui-select id="bootrom-mode" value="auto">
+          <mdui-menu-item value="auto">自动（内置开源 bootix）</mdui-menu-item>
+          <mdui-menu-item value="none">不用（直接跳到卡带入口）</mdui-menu-item>
+          <mdui-menu-item value="custom">使用我自己的 boot ROM</mdui-menu-item>
+        </mdui-select>
+        <p class="gp-status" id="bootrom-status">内置 bootix（MIT）· DMG / Pocket 可用</p>
+        <div class="btn-row">
+          <mdui-button id="btn-bootrom" variant="text" icon="upload_file">选择文件</mdui-button>
+          <mdui-button id="btn-bootrom-clear" variant="text" icon="delete" disabled>移除</mdui-button>
+          <input id="bootrom-input" type="file" accept=".bin,.rom,.gb,.gbc" hidden>
+        </div>
+      </div>
     </mdui-tab-panel>
 
     <mdui-tab-panel slot="panel" value="keys">
