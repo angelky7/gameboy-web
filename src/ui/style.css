@@ -717,7 +717,8 @@ mdui-top-app-bar {
   display: none;
   position: fixed;
   inset: 0;
-  z-index: 25;
+  /* MDUI's app bar sits at 2000; the drawer must overlay it. */
+  z-index: 2050;
   background: rgba(var(--mdui-color-scrim), 0.32);
 }
 
@@ -726,7 +727,9 @@ mdui-top-app-bar {
   top: 0;
   left: 0;
   bottom: 0;
-  z-index: 30;
+  /* Above the app bar (2000) so the drawer header and its close button are
+     never hidden behind it. */
+  z-index: 2100;
   width: min(380px, 88vw);
   padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
   background: rgb(var(--mdui-color-surface-container-low));
@@ -742,6 +745,18 @@ mdui-top-app-bar {
 
 body.side-open .side {
   transform: translateX(0);
+}
+
+/* Children must not be squashed: without this the panels shrink to fit and the
+   drawer never overflows, so its overflow-y: auto has nothing to scroll. */
+.side > * {
+  flex: 0 0 auto;
+}
+
+/* Keep the page behind from scrolling while the drawer is open, so wheel and
+   touch gestures only move the drawer itself. */
+body.side-open {
+  overflow: hidden;
 }
 
 body.side-open .side-backdrop {
