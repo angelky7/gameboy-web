@@ -98,7 +98,7 @@ mdui-top-app-bar {
   gap: 12px;
   padding: 8px 14px 8px 8px;
   background: linear-gradient(180deg, #b9b5ae, #9d998f);
-  border-radius: 6px 6px 3px 3px;
+  border-radius: 6px;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.45) inset,
     0 -2px 0 rgba(0, 0, 0, 0.18) inset,
@@ -122,7 +122,7 @@ mdui-top-app-bar {
   width: 74%;
   height: 7px;
   margin-top: -2px;
-  border-radius: 0 0 6px 6px;
+  border-radius: 6px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.15));
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset;
 }
@@ -365,7 +365,8 @@ mdui-top-app-bar {
   box-sizing: border-box;
   padding: 6px 14px 10px;
   background: #5a5a60;
-  border-radius: 6px 6px 22px 6px;
+  /* All four corners match; the old asymmetric bottom-right looked uneven. */
+  border-radius: 8px;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.16) inset,
     0 2px 6px rgba(0, 0, 0, 0.22);
