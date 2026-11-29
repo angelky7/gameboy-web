@@ -1731,11 +1731,15 @@ function fitScreen() {
         ? Math.max(150, (els.dpad ? els.dpad.getBoundingClientRect().width : 150))
           + Math.max(130, (els.padRight ? els.padRight.getBoundingClientRect().width : 130))
         : 0;
-      // Fullscreen has no app bar to reserve.
-      const chromeH = fullscreen ? 28 : 64 + 16;
+      // Fullscreen has no app bar and the bezel hugs the screen, so only a
+      // hairline of margin is reserved.
+      const chromeH = fullscreen ? 10 : 64 + 16;
       const availHDim = Math.max(144, window.innerHeight - chromeH);
-      const availWDim = Math.max(160, stageW - controlsW - (fullscreen ? 24 : 52));
-      scale = Math.floor(Math.min(availWDim / 160, availHDim / 144));
+      const availWDim = Math.max(160, stageW - controlsW - (fullscreen ? 10 : 52));
+      const rawScale = Math.min(availWDim / 160, availHDim / 144);
+      // Fullscreen may use a fractional zoom so the LCD actually touches an edge;
+      // windowed mode stays on integers to keep every pixel identical.
+      scale = fullscreen ? rawScale : Math.floor(rawScale);
     } else {
       const controlsH = els.touch.classList.contains('enabled')
         ? els.touch.getBoundingClientRect().height + 20
@@ -1743,9 +1747,10 @@ function fitScreen() {
       const deviceRect = device ? device.getBoundingClientRect() : null;
       const deviceTop = fullscreen ? 0 : (deviceRect ? deviceRect.top : 84);
       // Reserve: device padding, brand strip, bezel label, HUD line, cartridge.
-      const chromeH = padY + (fullscreen ? 24 : 58);
+      const chromeH = padY + (fullscreen ? 10 : 58);
       const availH = Math.max(144, window.innerHeight - deviceTop - controlsH - chromeH);
-      scale = Math.floor(Math.min(availW / 160, availH / 144));
+      const rawScale = Math.min(availW / 160, availH / 144);
+      scale = fullscreen ? rawScale : Math.floor(rawScale);
     }
   } else {
     scale = Number(settings.scale) || 1;

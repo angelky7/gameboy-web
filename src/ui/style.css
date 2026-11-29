@@ -1045,11 +1045,13 @@ body.side-open .side-backdrop {
      the viewport and fitScreen() scales the LCD to whatever room is left. */
   justify-content: center;
   align-content: center;
-  padding: 12px 16px;
+  /* Hug the edges: the screen should use as much of the viewport as possible. */
+  padding: 0;
 }
 
 .device:fullscreen .screen-bezel {
-  border-radius: 8px;
+  padding: 2px;
+  border-radius: 6px;
 }
 
 /* Fallback if an older browser refuses to fullscreen the body element. */
@@ -1120,6 +1122,10 @@ body.side-open .side-backdrop {
     flex-wrap: wrap;
     justify-content: space-between;
     row-gap: 16px;
+    /* Pull both clusters 5% of the width towards the middle. */
+    padding-left: 5%;
+    padding-right: 5%;
+    box-sizing: border-box;
   }
 
   .pad-left {
@@ -1232,16 +1238,18 @@ body.side-open .side-backdrop {
     display: contents;
   }
 
+  /* Left column, lower row: the d-pad (swapped with SELECT/START). */
   .pad-left {
-    grid-area: 1 / 1;
+    grid-area: 2 / 1;
     justify-self: center;
     align-self: center;
   }
 
+  /* Left column, upper row: SELECT / START. */
   .startsel {
-    grid-area: 2 / 1;
+    grid-area: 1 / 1;
     justify-self: center;
-    align-self: start;
+    align-self: center;
     flex-direction: row;
     margin: 0;
     gap: 8px;
@@ -1280,17 +1288,16 @@ body.side-open .side-backdrop {
     font-size: 10.5px;
   }
 
+  /* A/B follow the d-pad down, keeping the two clusters on one line. */
   .pad-right {
-    grid-area: 1 / 3;
+    grid-area: 2 / 3;
     justify-self: center;
     align-self: center;
   }
 
   .speaker {
-    grid-area: 2 / 3;
-    justify-self: end;
-    align-self: start;
-    margin: 0;
+    /* Decorative only; in the wide layout it would sit on the power LED. */
+    display: none;
   }
 
   /* A/B are bigger and more spread out on the wide body. */
