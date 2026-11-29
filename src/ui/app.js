@@ -4,7 +4,7 @@
 
 import { GameBoy } from '../gb/gb.js';
 import { mergePads, padLabel } from './gamepad.js';
-import { modelShort, modelLabel } from '../gb/models.js';
+import { modelShort, modelLabel, bootRomSizeFor } from '../gb/models.js';
 import { advanceFrames, GB_FPS } from './pacing.js';
 import { sniffRom } from '../gb/sniff.js';
 import { bootixFor, BOOTIX_INFO } from '../gb/bootix.js';
@@ -495,8 +495,24 @@ let bootRomName = '';
 let bootRomMode = 'auto'; // auto | none | custom
 
 // Pick the boot ROM to hand to a new GameBoy for the given hardware model.
+// A boot ROM written for the other hardware family does not just look wrong:
+// the DMG one leaves A=0x01, so colour cartridges take the monochrome path
+// (and CGB-only carts refuse to start). Skip it rather than run it.
+let warnedMismatchFor = '';
 function resolveBootRom(modelKey) {
-  if (bootRomMode === 'custom' && bootRomBytes) return bootRomBytes;
+  if (bootRomMode === 'custom' && bootRomBytes) {
+    const need = bootRomSizeFor(modelKey);
+    if (bootRomBytes.length !== need) {
+      if (warnedMismatchFor !== modelKey) {
+        warnedMismatchFor = modelKey;
+        const needLabel = need === 0x900 ? 'CGB/AGB 需要 2304 字节' : 'DMG/MGB 需要 256 字节';
+        toast(`这个 boot ROM 与当前型号不匹配（${needLabel}），本次跳过`, 5200);
+      }
+      return undefined;
+    }
+    warnedMismatchFor = '';
+    return bootRomBytes;
+  }
   if (bootRomMode === 'none') return undefined;
   return bootixFor(modelKey) || undefined;
 }
@@ -638,6 +654,8 @@ async function loadRom(arrayBuffer, name, options = {}) {
 
   els.hudTitle.textContent = gb.cart.title || romName;
   els.hudMode.textContent = `${modelShort(gb.bus.model.key)} · ${gb.cart.mbc.toUpperCase()}`;
+  // The boot ROM status depends on the model, which the cartridge may change.
+  updateBootRomStatus();
 
   // Slide the cartridge into its slot, then grab a cover from the game itself.
   updateCartridge({ title: gb.cart.title || romName, sub: `${(arrayBuffer.byteLength / 1024).toFixed(0)} KB · ${modelShort(gb.bus.model.key)}`, animate: true });
@@ -1382,11 +1400,19 @@ function applyBootRom(bytes, name) {
 function updateBootRomStatus() {
   if (!els.bootromStatus) return;
   if (bootRomMode === 'custom' && bootRomBytes) {
-    els.bootromStatus.textContent = `${bootRomName || 'boot ROM'} · ${bootRomBytes.length} 字节（自定义）`;
+    const need = bootRomSizeFor(gb ? gb.bus.model.key : settings.model);
+    const mismatch = bootRomBytes.length !== need;
+    const sizeText = `${bootRomName || 'boot ROM'} · ${bootRomBytes.length} 字节`;
+    els.bootromStatus.textContent = mismatch
+      ? `${sizeText} · 与当前型号不符（需 ${need} 字节），会被跳过`
+      : `${sizeText}（自定义）`;
+    els.bootromStatus.classList.toggle('warn', mismatch);
   } else if (bootRomMode === 'none') {
     els.bootromStatus.textContent = '不使用 boot ROM · 直接跳到卡带入口';
+    els.bootromStatus.classList.remove('warn');
   } else {
     els.bootromStatus.textContent = `内置 ${BOOTIX_INFO.name}（${BOOTIX_INFO.licence}）· DMG / Pocket 可用`;
+    els.bootromStatus.classList.remove('warn');
   }
 }
 

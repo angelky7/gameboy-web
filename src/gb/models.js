@@ -54,3 +54,9 @@ export function resolveModel(requested, cart) {
 export function isColourModel(model) {
   return !!model && model.kind === 'cgb';
 }
+
+// The boot ROM a model expects: monochrome consoles use a 256-byte one, colour
+// hardware (CGB/AGB) uses the 2304-byte one with a second half at 0x0200-0x08FF.
+export function bootRomSizeFor(modelKey) {
+  return modelKey === 'cgb' || modelKey === 'agb' ? 0x900 : 0x100;
+}

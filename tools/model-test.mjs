@@ -5,7 +5,7 @@
 //   node tools/model-test.mjs
 
 import { GameBoy } from '../src/gb/gb.js';
-import { MODEL_ORDER, MODEL_INFO, modelLabel, modelShort, resolveModel } from '../src/gb/models.js';
+import { MODEL_ORDER, MODEL_INFO, modelLabel, modelShort, resolveModel, bootRomSizeFor } from '../src/gb/models.js';
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -76,6 +76,15 @@ check('非 auto 保持不变', resolveModel('mgb', { isCgb: true }).key === 'mgb
 // ---- labels ----
 check('型号标签', modelLabel('sgb').includes('Super Game Boy') && modelShort('cgb') === 'CGB');
 check('全部型号有标签', MODEL_ORDER.every((key) => MODEL_INFO[key] && MODEL_INFO[key].label));
+
+// ---- expected boot ROM size per model ----
+// A DMG/MGB console takes a 256-byte boot ROM; colour hardware (CGB/AGB) needs
+// the 2304-byte one. Mixing them leaves the colour registers unset.
+check('DMG 需要 256 字节 boot ROM', bootRomSizeFor('dmg') === 0x100);
+check('MGB 需要 256 字节 boot ROM', bootRomSizeFor('mgb') === 0x100);
+check('SGB 需要 256 字节 boot ROM', bootRomSizeFor('sgb') === 0x100);
+check('CGB 需要 2304 字节 boot ROM', bootRomSizeFor('cgb') === 0x900);
+check('AGB 需要 2304 字节 boot ROM', bootRomSizeFor('agb') === 0x900);
 
 let failed = 0;
 for (const c of checks) {

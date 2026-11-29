@@ -278,7 +278,8 @@
         <span class="kbd">Enter</span> = Start，<span class="kbd">Shift</span> = Select，按住 <span class="kbd">Tab</span> 加速。</li>
       <li>所有键位都可以在「设置 → 按键」里改，改完自动保存在本机；<span class="kbd">Esc</span> 可取消改键。</li>
       <li>左侧方向键可以在「设置 → 操作」里切换成摇杆。</li>
-      <li>如果你有合法提取的 boot ROM，可在「设置 → 操作」里载入，会保存在本机浏览器；没有就直接从卡带入口启动。</li>
+      <li>如果你有合法提取的 boot ROM，可在「设置 → 设备」里载入，会保存在本机浏览器；没有就直接从卡带入口启动。</li>
+      <li>boot ROM 要<b>和型号匹配</b>：DMG / MGB 用 256 字节的，CGB / AGB 用 2304 字节的。用错会跳过（DMG 引导后的 A 是 0x01，CGB 专用卡会认不出彩色硬件）。</li>
       <li>存档位 1–3 保存在浏览器 IndexedDB 里；电池存档每 3 秒自动写入，并可导出 .sav。</li>
       <li>ROM 只在自己的浏览器内存里运行，不会上传到任何服务器。</li>
     </ul>
