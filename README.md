@@ -39,6 +39,7 @@
 - 不带、也不下载任何商业游戏 ROM。
 - 不含任天堂引导 ROM（boot ROM）。模拟器直接把 CPU 置为「引导完成后」的寄存器状态（见 Pan Docs 的 Power-Up Sequence）。如果你想看开机动画，可以自己提供一份合法提取的引导 ROM。
 - 不支持 SGB、联机线、红外、MBC6/MBC7/Camera 等罕见卡带。
+- **不支持 GBA 原生游戏**。GBA 是 ARM7TDMI + 240×160 的独立硬件，需要单独的核心；调研结论、候选项目与已完成的实验记录见 [docs/gba-research.md](docs/gba-research.md)。拖入 `.gba` 文件会被识别并明确提示。
 
 ---
 
@@ -56,6 +57,11 @@ node serve.mjs
 用其它静态服务器也行，比如 `python -m http.server 8080`、`npx serve`。不能直接双击 `index.html`：ES Module 在 `file://` 下会被 CORS 拦住。
 
 > 本机浏览器里会缓存「上次载入的 ROM」以便刷新后直接继续（存在 IndexedDB，只在本机）。右侧有「清除本机 ROM 副本」按钮。
+
+### 文档
+
+- [docs/emulation-research.md](docs/emulation-research.md) — 模拟器原理与 GB 硬件调研
+- [docs/gba-research.md](docs/gba-research.md) — GBA 兼容性调研、候选项目、研发实验记录
 
 ---
 
