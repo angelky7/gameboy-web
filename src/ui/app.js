@@ -678,6 +678,9 @@ async function loadRom(arrayBuffer, name, options = {}) {
   // Cover art must be captured while the loop is running, otherwise the
   // framebuffer never advances. A stored cover shows immediately; a live
   // capture replaces it once the game has drawn something.
+  // A stored cover shows immediately; a live capture replaces it later, once the
+  // game has been running long enough to show something recognisable.
+  coverFrameBase = null;
   restoreCover().then((hadCover) => { if (!hadCover) captureCoverArt(); });
   return true;
 }
@@ -748,6 +751,7 @@ function updateCartridge({ title, sub, animate = false } = {}) {
   if (els.cartSub) els.cartSub.textContent = loaded ? (sub || '点击更换') : '点击或拖入 ROM';
   if (!loaded) {
     coverShot = false;
+    coverFrameBase = null;
     const canvas = els.cartCoverCanvas;
     if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
   }
@@ -763,50 +767,78 @@ function updateCartridge({ title, sub, animate = false } = {}) {
 // Wait until the game has drawn something interesting, then copy the screen.
 // A real boot ROM (or bootix) spends ~100 frames on the logo before the
 // cartridge starts, so the budget has to cover that.
+// Cover art is taken a few seconds into the game, not on the first frame: the
+// first thing on screen is the boot ROM's logo (or a blank title), which makes
+// every cartridge look the same.
+const COVER_DELAY_FRAMES = 300;   // ~5 s of emulated time after hand-over
+const COVER_MAX_ATTEMPTS = 2400;  // ~40 s of wall clock as a safety net
+const COVER_CACHE_VERSION = 2;    // bump to invalidate covers captured earlier
+let coverFrameBase = null;
+
+function coverKey() {
+  return `${romHash}:v${COVER_CACHE_VERSION}`;
+}
+
 function captureCoverArt(attempt = 0) {
   if (!gb || !els.cartCoverCanvas) return;
   const canvas = els.cartCoverCanvas;
   const ctx2d = canvas.getContext('2d');
   const fb = gb.framebuffer;
+  window.__coverDebug = {
+    attempt,
+    booting: gb.bootRomActive === true,
+    base: coverFrameBase,
+    frames: gb.frameCount,
+    behind: coverFrameBase === null ? null : gb.frameCount - coverFrameBase,
+  };
 
-  // Still inside the boot ROM: nothing to capture yet.
-  const booting = gb.bootRomActive === true;
+  const retry = () => {
+    if (attempt < COVER_MAX_ATTEMPTS) {
+      requestAnimationFrame(() => captureCoverArt(attempt + 1));
+    } else {
+      grabFrame();
+    }
+  };
 
-  // Look for a frame that is not blank: at least a few distinct colours.
+  // 1) Wait until the boot ROM has handed over to the cartridge.
+  if (gb.bootRomActive === true) { retry(); return; }
+
+  // 2) Start the clock at hand-over, then let the game reach its title screen.
+  if (coverFrameBase === null) coverFrameBase = gb.frameCount;
+  if (gb.frameCount - coverFrameBase < COVER_DELAY_FRAMES) { retry(); return; }
+
+  // 3) Skip a frame that is still a single flat colour (a black or white flash).
   const seen = new Set();
   for (let i = 0; i < fb.length; i += 4 * 7) {
     seen.add((fb[i] << 16) | (fb[i + 1] << 8) | fb[i + 2]);
-    if (seen.size > 3) break;
+    if (seen.size > 2) break;
   }
-  const interesting = seen.size > 2;
+  // Two colours is legitimate Game Boy art (a plain checkerboard is 2 colours),
+  // so only a completely uniform frame counts as blank.
+  if (seen.size <= 1) { retry(); return; }
 
-  if (!interesting && attempt < 600) {
-    requestAnimationFrame(() => captureCoverArt(attempt + 1));
-    return;
-  }
-  if (booting && !interesting && attempt < 600) {
-    requestAnimationFrame(() => captureCoverArt(attempt + 1));
-    return;
-  }
+  grabFrame();
 
-  ctx2d.imageSmoothingEnabled = false;
-  ctx2d.drawImage(els.screen, 0, 0, canvas.width, canvas.height);
-  coverShot = true;
-  persistCover();
+  function grabFrame() {
+    ctx2d.imageSmoothingEnabled = false;
+    ctx2d.drawImage(els.screen, 0, 0, canvas.width, canvas.height);
+    coverShot = true;
+    persistCover();
+  }
 }
 
 async function persistCover() {
   if (!romHash || !els.cartCoverCanvas) return;
   try {
     const dataUrl = els.cartCoverCanvas.toDataURL('image/png');
-    await idbPut('covers', { key: romHash, dataUrl, savedAt: Date.now() });
+    await idbPut('covers', { key: coverKey(), dataUrl, savedAt: Date.now() });
   } catch { /* storage may be unavailable */ }
 }
 
 async function restoreCover() {
   if (!romHash || !els.cartCoverCanvas) return false;
   try {
-    const row = await idbGet('covers', romHash);
+    const row = await idbGet('covers', coverKey());
     if (!row || !row.dataUrl) return false;
     const img = new Image();
     await new Promise((resolve, reject) => {
