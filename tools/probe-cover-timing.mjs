@@ -40,6 +40,11 @@ await send('Page.enable');
 await send('Page.navigate', { url });
 await sleep(2500);
 
+for (let i = 0; i < 120; i++) {
+  const ready = await ev(`window.__gbReady === true`);
+  if (ready) break;
+  await sleep(150);
+}
 const b64 = fs.readFileSync(romPath).toString('base64');
 const t0 = Date.now();
 await ev(`(function(){

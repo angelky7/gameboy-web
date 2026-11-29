@@ -1884,6 +1884,9 @@ async function boot() {
       }
     }
   });
+
+  // Test hook: by now every control is wired, so probes can inject a ROM safely.
+  window.__gbReady = true;
 }
 
 // Lay out before the first paint: boot() awaits storage, and waiting that long
