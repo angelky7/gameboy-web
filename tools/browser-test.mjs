@@ -72,7 +72,7 @@ const child = spawn(chrome, [
   '--no-default-browser-check',
   '--disable-extensions',
   '--disable-background-networking',
-  '--disable-gpu',
+  '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion',
   '--hide-scrollbars',
   '--autoplay-policy=no-user-gesture-required',
   '--window-size=1280,980',
@@ -213,6 +213,12 @@ async function main() {
   let started = false;
   if (!noRom) {
     const romBase64 = fs.readFileSync(romPath).toString('base64');
+    // Wait for the module to boot before touching the DOM it creates.
+    for (let i = 0; i < 60; i++) {
+      const ready = await cdp.evaluate(`!!document.getElementById('file-input')`);
+      if (ready) break;
+      await sleep(100);
+    }
     injected = await cdp.evaluate(`(() => {
       const b64 = ${JSON.stringify(romBase64)};
       const bin = atob(b64);
@@ -222,6 +228,7 @@ async function main() {
       const dt = new DataTransfer();
       dt.items.add(file);
       const input = document.getElementById('file-input');
+      if (!input) return -1;
       input.files = dt.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
       return input.files.length;
@@ -229,8 +236,9 @@ async function main() {
 
     for (let i = 0; i < 80; i++) {
       await sleep(125);
-      const title = await cdp.evaluate(`document.getElementById('hud-title').textContent`);
-      if (title && title !== '未载入 ROM') { started = true; break; }
+      const title = await cdp.evaluate(
+        `(document.getElementById('hud-title') || {}).textContent || ''`);
+      if (title && title !== '未载�?ROM') { started = true; break; }
     }
   }
 
@@ -276,15 +284,16 @@ async function main() {
   diagnostics.badResources = badUrls;
 
   const hud = await cdp.evaluate(`({
-    title: document.getElementById('hud-title').textContent,
-    mode: document.getElementById('hud-mode').textContent,
-    fps: document.getElementById('hud-fps').textContent,
-    info: document.getElementById('rom-info').innerText.replace(/\\s+/g, ' ').trim().slice(0, 400),
-    overlayHidden: document.getElementById('drop-overlay').classList.contains('hidden'),
-    canvas: (() => { const c = document.getElementById('screen'); return { w: c.width, h: c.height }; })(),
+    title: (document.getElementById('hud-title') || {}).textContent || '',
+    mode: (document.getElementById('hud-mode') || {}).textContent || '',
+    fps: (document.getElementById('hud-fps') || {}).textContent || '',
+    info: (document.getElementById('rom-info') || { innerText: '' }).innerText.replace(/\\s+/g, ' ').trim().slice(0, 400),
+    overlayHidden: (document.getElementById('drop-overlay') || { classList: { contains: () => false } }).classList.contains('hidden'),
+    canvas: (() => { const c = document.getElementById('screen'); return c ? { w: c.width, h: c.height } : null; })(),
   })`);
 
   const layout = await cdp.evaluate(`(() => {
+   try {
     const rect = (sel) => {
       const el = document.querySelector(sel);
       if (!el) return null;
@@ -310,6 +319,9 @@ async function main() {
     }
     const screenHost = document.getElementById('screen-host');
     const scaleVar = getComputedStyle(screenHost).getPropertyValue('--gb-pixel-scale').trim();
+    const touchEl = document.getElementById('touch-controls');
+    const touchStyle = touchEl ? getComputedStyle(touchEl) : null;
+    const menuEl = document.getElementById('btn-menu');
     const scrollables = [];
     (function collect(root) {
       for (const node of root.querySelectorAll('*')) {
@@ -345,14 +357,14 @@ async function main() {
       ab,
       scrollH: document.documentElement.scrollHeight,
       overflowY: document.documentElement.scrollHeight > window.innerHeight + 2,
-      touchInsideViewport: touch && getComputedStyle(document.getElementById('touch-controls')).display !== 'none'
+      touchInsideViewport: touchEl && touchStyle && touchStyle.display !== 'none'
         ? touch.y >= 0 && touch.y + touch.h <= window.innerHeight + 1
         : null,
       screenInsideViewport: screen
         ? screen.x >= 0 && screen.y >= 0 && screen.x + screen.w <= window.innerWidth + 1 && screen.y + screen.h <= window.innerHeight + 1
         : null,
       padsOverlapScreen: screen && dpad && ab ? (overlap(dpad, screen) || overlap(ab, screen)) : null,
-      touchDisplay: getComputedStyle(document.getElementById('touch-controls')).display,
+      touchDisplay: touchStyle ? touchStyle.display : null,
       media: {
         coarse: window.matchMedia('(pointer: coarse)').matches,
         anyCoarse: window.matchMedia('(any-pointer: coarse)').matches,
@@ -360,7 +372,7 @@ async function main() {
         maxTouchPoints: navigator.maxTouchPoints,
       },
       sideDisplay: side ? getComputedStyle(side).display : null,
-      menuDisplay: getComputedStyle(document.getElementById('btn-menu')).display,
+      menuDisplay: menuEl ? getComputedStyle(menuEl).display : null,
       docScroll: {
         doc: document.documentElement.scrollHeight,
         body: document.body.scrollHeight,
@@ -385,6 +397,9 @@ async function main() {
       },
       offenders,
     };
+   } catch (err) {
+     return { error: String(err && (err.stack || err.message || err)) };
+   }
   })()`);
 
   const mdui = await cdp.evaluate(`({
@@ -394,7 +409,10 @@ async function main() {
     snackbar: !!customElements.get('mdui-snackbar'),
     dialog: !!customElements.get('mdui-dialog'),
     components: document.querySelectorAll('[class^="mdui-"], mdui-button, mdui-card, mdui-top-app-bar').length,
-    iconFont: getComputedStyle(document.querySelector('mdui-icon, #btn-theme')).fontFamily,
+    iconFont: (() => {
+      const iconEl = document.querySelector('mdui-icon, #btn-theme, .app-bar-icon');
+      return iconEl ? getComputedStyle(iconEl).fontFamily : '';
+    })(),
     theme: document.documentElement.className,
   })`);
 
@@ -564,14 +582,17 @@ async function main() {
 
   ui.sideSheet = await cdp.evaluate(`(() => {
     const btn = document.getElementById('btn-menu');
-    if (!btn || getComputedStyle(btn).display === 'none') return { skipped: true };
+    if (!btn) return { skipped: true };
     const side = document.getElementById('side');
+    if (!side) return { skipped: true };
+    const wasOpen = document.body.classList.contains('side-open');
     btn.click();
-    const open = getComputedStyle(side).display !== 'none';
+    const open = document.body.classList.contains('side-open');
+    const shifted = getComputedStyle(side).transform;
     const backdrop = document.getElementById('side-backdrop');
     if (backdrop) backdrop.click();
-    const closed = getComputedStyle(side).display === 'none';
-    return { open, closed };
+    const closed = !document.body.classList.contains('side-open');
+    return { wasOpen, open, closed, shifted, visibleWhenOpen: shifted !== 'none' };
   })()`);
 
   ui.gamepad = await cdp.evaluate(`({

@@ -76,8 +76,14 @@ async function main() {
     console.log(`existing ${branch} head: ${existingHead}`);
   }
 
-  const commits = git(['rev-list', '--reverse', 'HEAD']).trim().split('\n').filter(Boolean);
-  if (commits.length === 0) throw new Error('local repository has no commits');
+  // Only replay commits the remote does not have yet. Replaying from the root
+  // would duplicate the whole history on top of the existing head.
+  const range = existingHead ? `${existingHead}..HEAD` : 'HEAD';
+  const commits = git(['rev-list', '--reverse', range]).trim().split('\n').filter(Boolean);
+  if (commits.length === 0) {
+    console.log('nothing to push: remote is already up to date');
+    return;
+  }
   console.log(`replaying ${commits.length} local commit(s)`);
 
   const blobCache = new Map(); // local blob sha -> remote blob sha (identical content => identical sha)

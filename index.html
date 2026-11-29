@@ -14,9 +14,9 @@
 <body>
 
 <mdui-top-app-bar>
-  <mdui-button-icon id="btn-menu" icon="menu" aria-label="打开侧栏"></mdui-button-icon>
+  <mdui-button-icon id="btn-menu" icon="videocam" aria-label="卡带与运行"></mdui-button-icon>
   <mdui-icon name="sports_esports" class="app-bar-icon"></mdui-icon>
-  <mdui-top-app-bar-title>Game Boy 网页模拟器</mdui-top-app-bar-title>
+  <mdui-top-app-bar-title>Game Boy</mdui-top-app-bar-title>
   <div class="app-bar-spacer"></div>
   <mdui-button-icon id="btn-theme" icon="brightness_auto" aria-label="切换深浅色"></mdui-button-icon>
   <mdui-button-icon id="btn-settings" icon="settings" aria-label="设置"></mdui-button-icon>
@@ -26,94 +26,146 @@
 
 <main class="page">
   <section class="stage">
-    <div class="screen-shell">
-      <div id="screen-host" class="screen-host">
-        <canvas id="screen" width="160" height="144"></canvas>
-        <div id="drop-overlay" class="drop-overlay">
-          <div class="drop-inner">
-            <mdui-icon name="upload_file" class="drop-icon"></mdui-icon>
-            <p class="drop-title">拖入 ROM，或选择文件</p>
-            <p class="drop-hint">.gb / .gbc　·　本页面不含任何游戏 ROM</p>
-            <mdui-button variant="filled" icon="folder_open" id="btn-pick">选择 ROM 文件</mdui-button>
-            <input id="file-input" type="file" accept=".gb,.gbc,.gba,.bin" hidden>
+    <!-- Cartridge: the ROM "physical" card. Cover art is captured from the
+         game's own framebuffer, never bundled. -->
+    <div id="cartridge" class="cartridge" data-state="empty" role="button" tabindex="0"
+         aria-label="卡带：点击载入或更换 ROM">
+      <div class="cart-shell">
+        <div class="cart-cover" id="cart-cover">
+          <canvas id="cart-cover-canvas" width="160" height="144" aria-hidden="true"></canvas>
+          <div class="cart-cover-empty" id="cart-cover-empty">
+            <mdui-icon name="memory" class="cart-cover-icon"></mdui-icon>
+            <span>空卡带</span>
           </div>
         </div>
+        <div class="cart-label">
+          <span class="cart-title" id="cart-title">未插入卡带</span>
+          <span class="cart-sub" id="cart-sub">点击或拖入 ROM</span>
+        </div>
       </div>
-      <div class="hud">
-        <span id="hud-title" class="hud-title">未载入 ROM</span>
-        <span class="hud-dot">·</span>
-        <span id="hud-mode" class="muted">—</span>
-        <span class="hud-dot">·</span>
-        <span id="hud-fps" class="muted">0 fps</span>
-      </div>
+      <div class="cart-slot" aria-hidden="true"></div>
     </div>
 
-    <div id="touch-controls" class="touch-controls">
-      <div class="pad-left">
-        <div class="dpad">
-          <mdui-button-icon class="dpad-up" data-button="up" icon="arrow_upward" aria-label="上"></mdui-button-icon>
-          <mdui-button-icon class="dpad-left" data-button="left" icon="arrow_back" aria-label="左"></mdui-button-icon>
-          <mdui-button-icon class="dpad-right" data-button="right" icon="arrow_forward" aria-label="右"></mdui-button-icon>
-          <mdui-button-icon class="dpad-down" data-button="down" icon="arrow_downward" aria-label="下"></mdui-button-icon>
+    <!-- A Game Boy-shaped body: screen on top, controls underneath. -->
+    <div id="device" class="device">
+      <div class="device-top">
+        <span class="brand">GAME BOY <span class="brand-tm">WEB</span></span>
+        <span class="power-led" id="power-led" aria-hidden="true"></span>
+      </div>
+
+      <div class="screen-shell">
+        <div class="screen-bezel">
+          <p class="bezel-label">DOT MATRIX WITH STEREO SOUND</p>
+          <div id="screen-host" class="screen-host">
+            <canvas id="screen" width="160" height="144"></canvas>
+            <div id="drop-overlay" class="drop-overlay">
+              <div class="drop-inner">
+                <mdui-icon name="upload_file" class="drop-icon"></mdui-icon>
+                <p class="drop-title">拖入 ROM</p>
+                <p class="drop-hint">.gb / .gbc</p>
+                <mdui-button variant="filled" icon="folder_open" id="btn-pick">选择文件</mdui-button>
+                <input id="file-input" type="file" accept=".gb,.gbc,.gba,.bin" hidden>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="hud">
+          <span id="hud-title" class="hud-title">未载入 ROM</span>
+          <span class="hud-dot">·</span>
+          <span id="hud-mode" class="muted">—</span>
+          <span class="hud-dot">·</span>
+          <span id="hud-fps" class="muted">0 fps</span>
         </div>
       </div>
-      <div class="pad-right">
-        <div class="ab">
-          <mdui-button variant="tonal" class="round-btn" data-button="b" aria-label="B">B</mdui-button>
-          <mdui-button variant="filled" class="round-btn" data-button="a" aria-label="A">A</mdui-button>
+
+      <div id="touch-controls" class="touch-controls">
+        <div class="pad-left">
+          <!-- D-pad (default): a real cross, not four arrow buttons. -->
+          <div class="dpad" id="dpad" role="group" aria-label="方向键">
+            <button type="button" class="dp dp-up" data-button="up" aria-label="上"></button>
+            <button type="button" class="dp dp-left" data-button="left" aria-label="左"></button>
+            <button type="button" class="dp dp-center" tabindex="-1" aria-hidden="true"></button>
+            <button type="button" class="dp dp-right" data-button="right" aria-label="右"></button>
+            <button type="button" class="dp dp-down" data-button="down" aria-label="下"></button>
+          </div>
+          <!-- Analog stick (alternative, toggled in settings) -->
+          <div class="stick" id="stick" hidden>
+            <div class="stick-base" id="stick-base">
+              <div class="stick-knob" id="stick-knob"></div>
+            </div>
+          </div>
         </div>
+
+        <div class="pad-right">
+          <!-- A/B sit on a diagonal like the real hardware: B lower-left, A upper-right. -->
+          <div class="ab">
+            <button type="button" class="face-btn face-b" data-button="b" aria-label="B">B</button>
+            <button type="button" class="face-btn face-a" data-button="a" aria-label="A">A</button>
+          </div>
+        </div>
+
         <div class="startsel">
-          <mdui-button variant="tonal" data-button="select">SELECT</mdui-button>
-          <mdui-button variant="tonal" data-button="start">START</mdui-button>
+          <button type="button" class="pill-btn" data-button="select">SELECT</button>
+          <button type="button" class="pill-btn" data-button="start">START</button>
         </div>
+      </div>
+
+      <!-- Speaker grille, purely decorative -->
+      <div class="speaker" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
       </div>
     </div>
   </section>
-
-  <aside id="side" class="side">
-    <mdui-card class="panel">
-      <h2 class="panel-title"><mdui-icon name="memory"></mdui-icon>卡带</h2>
-      <div class="btn-row">
-        <mdui-button id="btn-load" variant="filled" icon="upload">载入 ROM</mdui-button>
-        <mdui-button id="btn-eject" variant="outlined" icon="eject" disabled>弹出</mdui-button>
-      </div>
-      <div id="rom-info" class="rom-info">
-        <p class="muted">尚未载入。支持拖拽文件到左侧画面区域。</p>
-      </div>
-      <div id="recent-wrap" hidden>
-        <mdui-divider></mdui-divider>
-        <p class="panel-label">最近载入（仅保存在本机浏览器）</p>
-        <mdui-list id="recent-list" class="recent-list"></mdui-list>
-        <mdui-button id="btn-forget" variant="text" icon="delete_sweep">清除本机 ROM 副本</mdui-button>
-      </div>
-    </mdui-card>
-
-    <mdui-card class="panel">
-      <h2 class="panel-title"><mdui-icon name="play_circle"></mdui-icon>运行</h2>
-      <div class="btn-row">
-        <mdui-button id="btn-pause" variant="tonal" icon="pause" disabled>暂停</mdui-button>
-        <mdui-button id="btn-reset" variant="tonal" icon="restart_alt" disabled>重置</mdui-button>
-      </div>
-      <div class="btn-row">
-        <mdui-button id="btn-save-state" variant="tonal" icon="save" disabled>存档</mdui-button>
-        <mdui-button id="btn-load-state" variant="tonal" icon="restore" disabled>读档</mdui-button>
-        <mdui-select id="slot-select" value="1" label="存档位" class="slot-select" disabled>
-          <mdui-menu-item value="1">存档位 1</mdui-menu-item>
-          <mdui-menu-item value="2">存档位 2</mdui-menu-item>
-          <mdui-menu-item value="3">存档位 3</mdui-menu-item>
-        </mdui-select>
-      </div>
-      <div class="btn-row">
-        <mdui-button id="btn-export-sav" variant="text" icon="download" disabled>导出 .sav</mdui-button>
-        <mdui-button id="btn-import-sav" variant="text" icon="upload_file" disabled>导入 .sav</mdui-button>
-        <input id="sav-input" type="file" accept=".sav,.srm,.bin" hidden>
-        <mdui-button id="btn-screenshot" variant="text" icon="screenshot_monitor" disabled>截图</mdui-button>
-      </div>
-    </mdui-card>
-  </aside>
 </main>
 
 <div id="side-backdrop" class="side-backdrop"></div>
+
+<aside id="side" class="side">
+  <div class="side-head">
+    <h2>卡带与运行</h2>
+    <mdui-button-icon id="btn-side-close" icon="close" aria-label="关闭"></mdui-button-icon>
+  </div>
+
+  <mdui-card class="panel">
+    <h3 class="panel-title"><mdui-icon name="memory"></mdui-icon>卡带</h3>
+    <div class="btn-row">
+      <mdui-button id="btn-load" variant="filled" icon="upload">载入 ROM</mdui-button>
+      <mdui-button id="btn-eject" variant="outlined" icon="eject" disabled>弹出</mdui-button>
+    </div>
+    <div id="rom-info" class="rom-info">
+      <p class="muted">尚未载入。拖拽文件到画面区域也可以。</p>
+    </div>
+    <div id="recent-wrap" hidden>
+      <mdui-divider></mdui-divider>
+      <p class="panel-label">最近载入（仅保存在本机浏览器）</p>
+      <mdui-list id="recent-list" class="recent-list"></mdui-list>
+      <mdui-button id="btn-forget" variant="text" icon="delete_sweep">清除本机 ROM 副本</mdui-button>
+    </div>
+  </mdui-card>
+
+  <mdui-card class="panel">
+    <h3 class="panel-title"><mdui-icon name="play_circle"></mdui-icon>运行</h3>
+    <div class="btn-row">
+      <mdui-button id="btn-pause" variant="tonal" icon="pause" disabled>暂停</mdui-button>
+      <mdui-button id="btn-reset" variant="tonal" icon="restart_alt" disabled>重置</mdui-button>
+    </div>
+    <div class="btn-row">
+      <mdui-button id="btn-save-state" variant="tonal" icon="save" disabled>存档</mdui-button>
+      <mdui-button id="btn-load-state" variant="tonal" icon="restore" disabled>读档</mdui-button>
+      <mdui-select id="slot-select" value="1" label="存档位" class="slot-select" disabled>
+        <mdui-menu-item value="1">存档位 1</mdui-menu-item>
+        <mdui-menu-item value="2">存档位 2</mdui-menu-item>
+        <mdui-menu-item value="3">存档位 3</mdui-menu-item>
+      </mdui-select>
+    </div>
+    <div class="btn-row">
+      <mdui-button id="btn-export-sav" variant="text" icon="download" disabled>导出 .sav</mdui-button>
+      <mdui-button id="btn-import-sav" variant="text" icon="upload_file" disabled>导入 .sav</mdui-button>
+      <input id="sav-input" type="file" accept=".sav,.srm,.bin" hidden>
+      <mdui-button id="btn-screenshot" variant="text" icon="screenshot_monitor" disabled>截图</mdui-button>
+    </div>
+  </mdui-card>
+</aside>
 
 <mdui-dialog id="settings-dialog" icon="tune" headline="设置">
   <mdui-tabs id="settings-tabs" value="display" class="settings-tabs">
@@ -162,6 +214,27 @@
 
     <mdui-tab-panel slot="panel" value="audio">
       <div class="field">
+        <span class="field-label">Boot ROM</span>
+        <mdui-select id="bootrom-mode" value="auto">
+          <mdui-menu-item value="auto">自动（内置开源 bootix）</mdui-menu-item>
+          <mdui-menu-item value="none">不用（直接跳到卡带入口）</mdui-menu-item>
+          <mdui-menu-item value="custom">使用我自己的 boot ROM</mdui-menu-item>
+        </mdui-select>
+        <p class="gp-status" id="bootrom-status">内置 bootix（MIT）· DMG / Pocket 可用</p>
+        <div class="btn-row">
+          <mdui-button id="btn-bootrom" variant="text" icon="upload_file">选择 boot ROM</mdui-button>
+          <mdui-button id="btn-bootrom-clear" variant="text" icon="delete" disabled>移除</mdui-button>
+          <input id="bootrom-input" type="file" accept=".bin,.rom,.gb,.gbc" hidden>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">左侧方向键</span>
+        <mdui-select id="dpad-style" value="dpad">
+          <mdui-menu-item value="dpad">十字键</mdui-menu-item>
+          <mdui-menu-item value="stick">摇杆</mdui-menu-item>
+        </mdui-select>
+      </div>
+      <div class="field">
         <span class="field-label">音量 <b id="volume-value">70</b></span>
         <mdui-slider id="volume" min="0" max="100" value="70"></mdui-slider>
       </div>
@@ -195,11 +268,13 @@
 <mdui-dialog id="help-dialog" icon="help_outline" headline="使用说明">
   <div class="dialog-body">
     <p>这是一个纯前端的 Game Boy / Game Boy Color 模拟器。<strong>本页面不含任何游戏 ROM</strong>，
-    你需要自己提供 ROM 文件（拖到画面区域或点「载入 ROM」）。</p>
+    你需要自己提供 ROM 文件（拖到画面区域或点左上角按钮载入）。</p>
     <ul>
       <li>键盘默认：方向键 / WASD 移动，<span class="kbd">Z</span> = A，<span class="kbd">X</span> = B，
         <span class="kbd">Enter</span> = Start，<span class="kbd">Shift</span> = Select，按住 <span class="kbd">Tab</span> 加速。</li>
       <li>所有键位都可以在「设置 → 按键」里改，改完自动保存在本机；<span class="kbd">Esc</span> 可取消改键。</li>
+      <li>左侧方向键可以在「设置 → 操作」里切换成摇杆。</li>
+      <li>如果你有合法提取的 boot ROM，可在「设置 → 操作」里载入，会保存在本机浏览器；没有就直接从卡带入口启动。</li>
       <li>存档位 1–3 保存在浏览器 IndexedDB 里；电池存档每 3 秒自动写入，并可导出 .sav。</li>
       <li>ROM 只在自己的浏览器内存里运行，不会上传到任何服务器。</li>
     </ul>

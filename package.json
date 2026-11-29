@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node serve.mjs",
     "build:testrom": "node tools/make-test-rom.mjs",
-    "test": "node tools/make-test-rom.mjs && node tools/make-gba-fixture.mjs && node tools/selftest.mjs && node tools/mbc-test.mjs && node tools/gamepad-test.mjs && node tools/model-test.mjs && node tools/pacing-test.mjs && node tools/sniff-test.mjs",
+    "test": "node tools/make-test-rom.mjs && node tools/make-gba-fixture.mjs && node tools/selftest.mjs && node tools/mbc-test.mjs && node tools/gamepad-test.mjs && node tools/model-test.mjs && node tools/pacing-test.mjs && node tools/sniff-test.mjs && node tools/bootrom-test.mjs && node tools/bootix-test.mjs",
     "test:acid2": "node tools/fetch-test-roms.mjs && node tools/acid2-test.mjs",
     "test:blargg": "node tools/fetch-test-roms.mjs && node tools/run-rom.mjs test-roms/cpu_instrs.gb --frames 4000 --serial",
     "test:timing": "node tools/run-rom.mjs test-roms/instr_timing.gb --frames 2500 && node tools/run-rom.mjs test-roms/mem_timing.gb --frames 3000",

@@ -35,6 +35,12 @@ jobs:
       - name: Cartridge sniffing (GB / GBC / GBA)
         run: node tools/sniff-test.mjs
 
+      - name: Boot ROM plumbing
+        run: node tools/bootrom-test.mjs
+
+      - name: Bundled bootix (MIT open-source boot ROM)
+        run: node tools/bootix-test.mjs
+
       - name: Fetch public hardware test ROMs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

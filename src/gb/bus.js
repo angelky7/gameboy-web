@@ -61,6 +61,25 @@ export class Bus {
     this.joypad.reset();
     this.initPostBootIO();
     this.ppu.cgbRendering = this.cgbMode && this.cart.isCgb;
+    // When a real boot ROM is going to run, hardware powers up with the LCD off
+    // and the I/O registers blank; the boot ROM sets everything itself. The
+    // "post-boot" values above would otherwise make the boot ROM skip its own
+    // initialisation and wait forever on a display it thinks is already on.
+    if (this.bootRomEnabled && this.bootRom) {
+      this.io[0x40] = 0x00; // LCDC: LCD off
+      this.io[0x41] = 0x00; // STAT
+      this.io[0x44] = 0x00; // LY
+      this.io[0x47] = 0x00; // BGP
+      this.io[0x48] = 0x00; // OBP0
+      this.io[0x49] = 0x00; // OBP1
+      this.io[0x42] = 0x00; // SCY
+      this.io[0x43] = 0x00; // SCX
+      this.io[0x4a] = 0x00; // WY
+      this.io[0x4b] = 0x00; // WX
+      this.ppu.line = 0;
+      this.ppu.dot = 0;
+      this.ppu.mode = 0;
+    }
   }
 
   initPostBootIO() {
@@ -236,7 +255,14 @@ export class Bus {
   // ---- reads ----
   read(addr) {
     addr &= 0xffff;
-    if (this.bootRomEnabled && addr < 0x100 && this.bootRom) return this.bootRom[addr];
+    // A supplied boot ROM overlays the cartridge while enabled. CGB boot ROMs
+    // are 2304 bytes: the second half maps at 0x0200-0x08FF.
+    if (this.bootRomEnabled && this.bootRom) {
+      if (addr < 0x100) return this.bootRom[addr] ?? 0xff;
+      if (this.bootRom.length > 0x100 && addr >= 0x200 && addr < 0x900) {
+        return this.bootRom[addr] ?? 0xff;
+      }
+    }
     if (addr < 0x8000) return this.cart.read(addr);
     if (addr < 0xa000) {
       return this.vram[(this.vbk ? 0x2000 : 0) + (addr - 0x8000)];

@@ -45,6 +45,26 @@ export class CPU {
     this.pc = 0x0100;
   }
 
+  // Power-on state when a real boot ROM will run: everything zeroed, PC at 0.
+  resetForBootRom() {
+    this.a = 0x00;
+    this.f = 0x00;
+    this.b = 0x00;
+    this.c = 0x00;
+    this.d = 0x00;
+    this.e = 0x00;
+    this.h = 0x00;
+    this.l = 0x00;
+    this.sp = 0x0000;
+    this.pc = 0x0000;
+    this.ime = false;
+    this.suppressInterrupt = false;
+    this.halted = false;
+    this.stopped = false;
+    this.haltBug = false;
+    this.mCycles = 0;
+  }
+
   // --- flags ---
   get zf() { return (this.f & 0x80) !== 0; }
   set zf(v) { this.f = v ? (this.f | 0x80) : (this.f & 0x7f); }

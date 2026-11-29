@@ -27,9 +27,25 @@ export class GameBoy {
   reset() {
     this.bus.reset();
     this.cpu.reset();
-    this.cpu.applyBootState(this.bus.model.boot);
+    // A real boot ROM starts at 0x0000 with cleared registers; without one we
+    // jump straight to the post-boot state the boot ROM would have left behind.
+    if (this.bus.bootRomEnabled && this.bus.bootRom) {
+      this.cpu.resetForBootRom();
+    } else {
+      this.cpu.applyBootState(this.bus.model.boot);
+    }
     this.frameCount = 0;
     this.bus.ppu.frameReady = false;
+  }
+
+  get bootRomActive() {
+    return !!(this.bus.bootRomEnabled && this.bus.bootRom);
+  }
+
+  setBootRom(bytes) {
+    this.bus.bootRom = bytes && bytes.length ? bytes : null;
+    this.bus.bootRomEnabled = !!(bytes && bytes.length);
+    this.reset();
   }
 
   get cart() { return this.bus.cart; }

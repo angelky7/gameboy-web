@@ -7,6 +7,7 @@ import { mergePads, padLabel } from './gamepad.js';
 import { modelShort, modelLabel } from '../gb/models.js';
 import { advanceFrames, GB_FPS } from './pacing.js';
 import { sniffRom } from '../gb/sniff.js';
+import { bootixFor, BOOTIX_INFO } from '../gb/bootix.js';
 
 const md = window.mdui;
 if (!md) {
@@ -185,6 +186,21 @@ const els = {
   hudMode: el('hud-mode'),
   hudFps: el('hud-fps'),
   touch: el('touch-controls'),
+  dpad: el('dpad'),
+  stick: el('stick'),
+  stickBase: el('stick-base'),
+  stickKnob: el('stick-knob'),
+  dpadStyle: el('dpad-style'),
+  btnSideClose: el('btn-side-close'),
+  cartridge: el('cartridge'),
+  cartTitle: el('cart-title'),
+  cartSub: el('cart-sub'),
+  cartCoverCanvas: el('cart-cover-canvas'),
+  bootromStatus: el('bootrom-status'),
+  bootromMode: el('bootrom-mode'),
+  btnBootrom: el('btn-bootrom'),
+  btnBootromClear: el('btn-bootrom-clear'),
+  bootromInput: el('bootrom-input'),
   btnLoad: el('btn-load'),
   btnEject: el('btn-eject'),
   btnPause: el('btn-pause'),
@@ -240,6 +256,7 @@ const settings = {
   lcdGrid: false,
   bindings: null,    // filled by normalizeBindings()
   gamepadSwap: false,
+  dpadStyle: 'dpad', // dpad | stick
 };
 
 function loadSettings() {
@@ -273,7 +290,7 @@ function applyUiTheme() {
 
 // ---------------------------------------------------------------- IndexedDB
 const DB_NAME = 'gbweb';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise = null;
 
 function openDb() {
@@ -285,6 +302,10 @@ function openDb() {
       if (!db.objectStoreNames.contains('roms')) db.createObjectStore('roms', { keyPath: 'hash' });
       if (!db.objectStoreNames.contains('saves')) db.createObjectStore('saves', { keyPath: 'key' });
       if (!db.objectStoreNames.contains('battery')) db.createObjectStore('battery', { keyPath: 'key' });
+      // Cover art captured from the game's own framebuffer, plus an optional
+      // user-supplied boot ROM. Both stay on this device only.
+      if (!db.objectStoreNames.contains('covers')) db.createObjectStore('covers', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('bootrom')) db.createObjectStore('bootrom', { keyPath: 'key' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -463,6 +484,18 @@ let gb = null;
 let romHash = '';
 let romName = '';
 let lastRom = null;
+// Boot ROM selection: 'auto' uses the bundled open-source bootix (monochrome
+// models only), 'none' skips the animation, 'custom' uses the user's own file.
+let bootRomBytes = null;
+let bootRomName = '';
+let bootRomMode = 'auto'; // auto | none | custom
+
+// Pick the boot ROM to hand to a new GameBoy for the given hardware model.
+function resolveBootRom(modelKey) {
+  if (bootRomMode === 'custom' && bootRomBytes) return bootRomBytes;
+  if (bootRomMode === 'none') return undefined;
+  return bootixFor(modelKey) || undefined;
+}
 let running = false;
 let paused = false;
 let imageData = null;
@@ -541,13 +574,16 @@ async function loadRom(arrayBuffer, name, options = {}) {
 
   let next;
   try {
-    next = new GameBoy(new Uint8Array(arrayBuffer), { model: settings.model });
-    // A CGB-only cartridge cannot run on monochrome hardware; fall back so the
-    // user gets a working screen instead of a hang, and say so.
-    if (next.cart.cgbOnly && next.bus.model.kind !== 'cgb') {
-      toast(`「${next.cart.title || name}」仅支持 CGB，已切到 CGB 模式`, 4200);
-      next = new GameBoy(new Uint8Array(arrayBuffer), { model: 'cgb' });
+    // Resolve the model first so the boot ROM matches it (DMG vs MGB differ).
+    const probe = new GameBoy(new Uint8Array(arrayBuffer), { model: settings.model });
+    const modelKey = probe.cart.cgbOnly && probe.bus.model.kind !== 'cgb' ? 'cgb' : probe.bus.model.key;
+    if (probe.cart.cgbOnly && probe.bus.model.kind !== 'cgb') {
+      toast(`「${probe.cart.title || name}」仅支持 CGB，已切到 CGB 模式`, 4200);
     }
+    next = new GameBoy(new Uint8Array(arrayBuffer), {
+      model: modelKey,
+      bootRom: resolveBootRom(modelKey),
+    });
   } catch (err) {
     toast(String(err.message || err), 4200);
     showOverlay(true);
@@ -587,6 +623,8 @@ async function loadRom(arrayBuffer, name, options = {}) {
   showOverlay(false);
   setSideOpen(false);
   els.screenHost.classList.add('running');
+  const deviceEl = document.getElementById('device');
+  if (deviceEl) deviceEl.classList.add('running');
   els.muteSwitch.checked = audio.muted;
   renderRomInfo(arrayBuffer.byteLength);
   setControlsEnabled(true);
@@ -597,14 +635,25 @@ async function loadRom(arrayBuffer, name, options = {}) {
   els.hudTitle.textContent = gb.cart.title || romName;
   els.hudMode.textContent = `${modelShort(gb.bus.model.key)} · ${gb.cart.mbc.toUpperCase()}`;
 
-  await audio.resume();
+  // Slide the cartridge into its slot, then grab a cover from the game itself.
+  updateCartridge({ title: gb.cart.title || romName, sub: `${(arrayBuffer.byteLength / 1024).toFixed(0)} KB · ${modelShort(gb.bus.model.key)}`, animate: true });
+
+  fitScreen();
+  // Start the loop before touching audio: `audio.resume()` waits on a user
+  // gesture in some browsers (and never settles in headless), which would leave
+  // the emulator frozen behind an unresolved await.
+  startLoop();
 
   if (!options.fromRecent) {
     persistRom(arrayBuffer, name);
   }
 
-  fitScreen();
-  startLoop();
+  audio.resume().catch(() => {});
+
+  // Cover art must be captured while the loop is running, otherwise the
+  // framebuffer never advances. A stored cover shows immediately; a live
+  // capture replaces it once the game has drawn something.
+  restoreCover().then((hadCover) => { if (!hadCover) captureCoverArt(); });
   return true;
 }
 
@@ -645,16 +694,107 @@ async function ejectRom() {
   romHash = '';
   romName = '';
   els.screenHost.classList.remove('running');
+  const deviceEl = document.getElementById('device');
+  if (deviceEl) deviceEl.classList.remove('running');
   els.hudTitle.textContent = '未载入 ROM';
   els.hudMode.textContent = '—';
   els.hudFps.textContent = '0 fps';
-  els.romInfo.innerHTML = '<p class="muted">尚未载入。支持拖拽文件到左侧画面区域。</p>';
+  els.romInfo.innerHTML = '<p class="muted">尚未载入。支持拖拽文件到画面区域。</p>';
   setControlsEnabled(false);
+  updateCartridge({});
   showOverlay(true);
 }
 
 function showOverlay(show) {
   els.dropOverlay.classList.toggle('hidden', !show);
+}
+
+// ---------------------------------------------------------------- cartridge UI
+// The cover art is captured from the game's own framebuffer — nothing is
+// bundled, and no external image is fetched.
+let coverShot = false;
+
+function updateCartridge({ title, sub, animate = false } = {}) {
+  if (!els.cartridge) return;
+  const loaded = !!title;
+  els.cartridge.dataset.state = loaded ? 'loaded' : 'empty';
+  els.cartridge.classList.toggle('expanded', false);
+  if (els.cartTitle) els.cartTitle.textContent = loaded ? title : '未插入卡带';
+  if (els.cartSub) els.cartSub.textContent = loaded ? (sub || '点击更换') : '点击或拖入 ROM';
+  if (!loaded) {
+    coverShot = false;
+    const canvas = els.cartCoverCanvas;
+    if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  }
+  if (animate && loaded) {
+    els.cartridge.classList.remove('inserting');
+    // Force a reflow so the animation restarts every time.
+    void els.cartridge.offsetWidth;
+    els.cartridge.classList.add('inserting');
+    setTimeout(() => els.cartridge.classList.remove('inserting'), 420);
+  }
+}
+
+// Wait until the game has drawn something interesting, then copy the screen.
+// A real boot ROM (or bootix) spends ~100 frames on the logo before the
+// cartridge starts, so the budget has to cover that.
+function captureCoverArt(attempt = 0) {
+  if (!gb || !els.cartCoverCanvas) return;
+  const canvas = els.cartCoverCanvas;
+  const ctx2d = canvas.getContext('2d');
+  const fb = gb.framebuffer;
+
+  // Still inside the boot ROM: nothing to capture yet.
+  const booting = gb.bootRomActive === true;
+
+  // Look for a frame that is not blank: at least a few distinct colours.
+  const seen = new Set();
+  for (let i = 0; i < fb.length; i += 4 * 7) {
+    seen.add((fb[i] << 16) | (fb[i + 1] << 8) | fb[i + 2]);
+    if (seen.size > 3) break;
+  }
+  const interesting = seen.size > 2;
+
+  if (!interesting && attempt < 600) {
+    requestAnimationFrame(() => captureCoverArt(attempt + 1));
+    return;
+  }
+  if (booting && !interesting && attempt < 600) {
+    requestAnimationFrame(() => captureCoverArt(attempt + 1));
+    return;
+  }
+
+  ctx2d.imageSmoothingEnabled = false;
+  ctx2d.drawImage(els.screen, 0, 0, canvas.width, canvas.height);
+  coverShot = true;
+  persistCover();
+}
+
+async function persistCover() {
+  if (!romHash || !els.cartCoverCanvas) return;
+  try {
+    const dataUrl = els.cartCoverCanvas.toDataURL('image/png');
+    await idbPut('covers', { key: romHash, dataUrl, savedAt: Date.now() });
+  } catch { /* storage may be unavailable */ }
+}
+
+async function restoreCover() {
+  if (!romHash || !els.cartCoverCanvas) return false;
+  try {
+    const row = await idbGet('covers', romHash);
+    if (!row || !row.dataUrl) return false;
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = row.dataUrl;
+    });
+    const ctx2d = els.cartCoverCanvas.getContext('2d');
+    ctx2d.imageSmoothingEnabled = false;
+    ctx2d.drawImage(img, 0, 0, els.cartCoverCanvas.width, els.cartCoverCanvas.height);
+    coverShot = true;
+    return true;
+  } catch { return false; }
 }
 
 // Explain the GBA limitation in the drop area itself, not only in a toast.
@@ -734,6 +874,7 @@ function stopLoop() {
 function frame(ts) {
   if (!running) return;
   rafId = requestAnimationFrame(frame);
+  window.__gbLoopTicks = (window.__gbLoopTicks || 0) + 1;
   if (!gb || paused) return;
 
   const dt = Math.min(ts - lastTs, 120);
@@ -749,6 +890,7 @@ function frame(ts) {
 
   for (let i = 0; i < framesToRun; i++) {
     gb.stepFrame();
+    window.__gbFrames = gb.frameCount;
     if (audioBufLen > 0) {
       const chunk = new Float32Array(audioBufLen);
       chunk.set(audioBuf.subarray(0, audioBufLen));
@@ -761,14 +903,13 @@ function frame(ts) {
 
   framesSinceFps += framesToRun;
   if (ts - fpsStamp >= 1000) {
-    // Show the hardware rate (59.7275 Hz, doubled while fast-forwarding); the
-    // measured value goes into the tooltip and only replaces it when the
-    // emulator really drifts off target.
+    // Game Boy hardware runs at 59.7275 Hz. Show that as a plain integer (60),
+    // and only fall back to the measured value if we genuinely drift off it.
     const measured = (framesSinceFps * 1000) / (ts - fpsStamp);
     const target = GB_FPS * currentSpeed;
     const shown = Math.abs(measured - target) > 2 ? measured : target;
-    els.hudFps.textContent = `${shown.toFixed(2)} fps`;
-    els.hudFps.title = `目标 ${target.toFixed(2)} fps · 最近实测 ${measured.toFixed(2)} fps`;
+    els.hudFps.textContent = `${Math.round(shown)} fps`;
+    els.hudFps.title = `硬件 ${GB_FPS.toFixed(4)} Hz（显示取整）· 最近实测 ${measured.toFixed(2)} fps`;
     framesSinceFps = 0;
     fpsStamp = ts;
   }
@@ -874,6 +1015,85 @@ for (const button of document.querySelectorAll('#touch-controls [data-button]'))
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
+// ---------------------------------------------------------------- analog stick
+// The d-pad can be swapped for a stick. The stick reports 8-way directions with
+// a dead zone and a little hysteresis, so a resting thumb cannot chatter.
+const STICK_ON = 0.42;
+const STICK_OFF = 0.28;
+const stickState = { up: false, down: false, left: false, right: false };
+let stickPointer = null;
+
+function setStickDirection(dir, on) {
+  if (stickState[dir] === on) return;
+  stickState[dir] = on;
+  setInput('touch', dir, on);
+}
+
+function updateStick(dx, dy, radius) {
+  const dist = Math.hypot(dx, dy) || 1;
+  const clamped = Math.min(dist, radius);
+  const nx = (dx / dist) * (clamped / radius);
+  const ny = (dy / dist) * (clamped / radius);
+
+  if (els.stickKnob) {
+    els.stickKnob.style.transform = `translate(${(nx * radius * 0.5).toFixed(1)}px, ${(ny * radius * 0.5).toFixed(1)}px)`;
+  }
+
+  const threshold = (dir) => (stickState[dir] ? STICK_OFF : STICK_ON);
+  setStickDirection('left', nx < -threshold('left'));
+  setStickDirection('right', nx > threshold('right'));
+  setStickDirection('up', ny < -threshold('up'));
+  setStickDirection('down', ny > threshold('down'));
+}
+
+function releaseStick() {
+  stickPointer = null;
+  for (const dir of ['up', 'down', 'left', 'right']) setStickDirection(dir, false);
+  if (els.stickKnob) els.stickKnob.style.transform = 'translate(0px, 0px)';
+}
+
+if (els.stickBase) {
+  els.stickBase.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    stickPointer = event.pointerId;
+    els.stickBase.setPointerCapture(event.pointerId);
+    const rect = els.stickBase.getBoundingClientRect();
+    updateStick(
+      event.clientX - (rect.left + rect.width / 2),
+      event.clientY - (rect.top + rect.height / 2),
+      rect.width / 2,
+    );
+  });
+
+  els.stickBase.addEventListener('pointermove', (event) => {
+    if (stickPointer !== event.pointerId) return;
+    event.preventDefault();
+    const rect = els.stickBase.getBoundingClientRect();
+    updateStick(
+      event.clientX - (rect.left + rect.width / 2),
+      event.clientY - (rect.top + rect.height / 2),
+      rect.width / 2,
+    );
+  });
+
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    els.stickBase.addEventListener(type, (event) => {
+      if (stickPointer !== null && event.pointerId !== stickPointer) return;
+      releaseStick();
+    });
+  }
+}
+
+// Switch between the d-pad and the stick. Only one is shown at a time.
+function applyDpadStyle() {
+  const useStick = settings.dpadStyle === 'stick';
+  if (els.dpad) els.dpad.hidden = useStick;
+  if (els.stick) els.stick.hidden = !useStick;
+  if (els.dpadStyle) els.dpadStyle.value = useStick ? 'stick' : 'dpad';
+  if (!useStick) releaseStick();
+  fitScreen();
+}
+
 // Gamepad: brand-aware mapping (Xbox / PlayStation / Switch), left stick too.
 const padLatches = new Map();
 const padPrev = {};
@@ -969,6 +1189,31 @@ document.addEventListener('dragleave', (e) => {
 document.addEventListener('drop', handleDrop);
 
 els.btnEject.addEventListener('click', () => ejectRom());
+
+// The cartridge itself is the load / change button.
+if (els.cartridge) {
+  const openPicker = () => {
+    const input = document.getElementById('file-input');
+    if (input) input.click();
+  };
+  els.cartridge.addEventListener('click', openPicker);
+  els.cartridge.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openPicker();
+    }
+  });
+  // Dropping onto the cartridge works too.
+  els.cartridge.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    els.cartridge.classList.add('drag-over');
+  });
+  els.cartridge.addEventListener('dragleave', () => els.cartridge.classList.remove('drag-over'));
+  els.cartridge.addEventListener('drop', (event) => {
+    els.cartridge.classList.remove('drag-over');
+    handleDrop(event);
+  });
+}
 
 els.btnPause.addEventListener('click', async () => {
   if (!gb) return;
@@ -1084,6 +1329,77 @@ els.btnTheme.addEventListener('click', () => {
 
 els.btnResetKeys.addEventListener('click', () => resetBindings());
 
+els.btnBootrom.addEventListener('click', () => els.bootromInput.click());
+
+els.bootromInput.addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // DMG boot ROMs are 256 bytes, CGB ones 2304 (0x900). Reject obvious mistakes.
+  if (bytes.length !== 0x100 && bytes.length !== 0x900) {
+    toast(`boot ROM 大小异常：${bytes.length} 字节（DMG 应为 256，CGB 应为 2304）`, 5000);
+    els.bootromInput.value = '';
+    return;
+  }
+  await idbPut('bootrom', { key: 'current', bytes, name: file.name, size: bytes.length, savedAt: Date.now() })
+    .catch(() => {});
+  applyBootRom(bytes, file.name);
+  toast(`已载入 boot ROM：${file.name}（${bytes.length} 字节）`, 4000);
+  els.bootromInput.value = '';
+  if (lastRom) await reloadForModel();
+});
+
+els.btnBootromClear.addEventListener('click', async () => {
+  await idbDelete('bootrom', 'current').catch(() => {});
+  bootRomBytes = null;
+  bootRomName = '';
+  bootRomMode = 'auto';
+  if (els.bootromMode) els.bootromMode.value = 'auto';
+  updateBootRomStatus();
+  if (els.btnBootromClear) setDisabled(els.btnBootromClear, true);
+  toast('已移除自定义 boot ROM，改回内置 bootix');
+  if (gb) gb.setBootRom(resolveBootRom(gb.bus.model.key));
+  if (lastRom) await reloadForModel();
+});
+
+// Keep the boot ROM choice in a module-level slot so every new GameBoy gets it.
+function applyBootRom(bytes, name) {
+  bootRomBytes = bytes && bytes.length ? bytes : null;
+  bootRomName = name || '';
+  if (bootRomBytes && bootRomMode !== 'custom') {
+    bootRomMode = 'custom';
+  }
+  if (els.bootromMode) els.bootromMode.value = bootRomMode;
+  updateBootRomStatus();
+  if (els.btnBootromClear) setDisabled(els.btnBootromClear, !bootRomBytes);
+  if (gb) gb.setBootRom(resolveBootRom(gb.bus.model.key));
+}
+
+function updateBootRomStatus() {
+  if (!els.bootromStatus) return;
+  if (bootRomMode === 'custom' && bootRomBytes) {
+    els.bootromStatus.textContent = `${bootRomName || 'boot ROM'} · ${bootRomBytes.length} 字节（自定义）`;
+  } else if (bootRomMode === 'none') {
+    els.bootromStatus.textContent = '不使用 boot ROM · 直接跳到卡带入口';
+  } else {
+    els.bootromStatus.textContent = `内置 ${BOOTIX_INFO.name}（${BOOTIX_INFO.licence}）· DMG / Pocket 可用`;
+  }
+}
+
+if (els.bootromMode) {
+  els.bootromMode.addEventListener('change', async () => {
+    bootRomMode = els.bootromMode.value;
+    if (bootRomMode === 'custom' && !bootRomBytes) {
+      // Ask for the file straight away instead of silently doing nothing.
+      els.bootromInput.click();
+      return;
+    }
+    updateBootRomStatus();
+    if (gb) gb.setBootRom(resolveBootRom(gb.bus.model.key));
+    if (lastRom) await reloadForModel();
+  });
+}
+
 els.gpSwap.addEventListener('change', () => {
   settings.gamepadSwap = !!els.gpSwap.checked;
   saveSettings();
@@ -1180,8 +1496,24 @@ els.btnMenu.addEventListener('click', () => {
   setSideOpen(!document.body.classList.contains('side-open'));
 });
 
+if (els.btnSideClose) {
+  els.btnSideClose.addEventListener('click', () => setSideOpen(false));
+}
+
 if (els.sideBackdrop) {
   els.sideBackdrop.addEventListener('click', () => setSideOpen(false));
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.body.classList.contains('side-open')) setSideOpen(false);
+});
+
+if (els.dpadStyle) {
+  els.dpadStyle.addEventListener('change', () => {
+    settings.dpadStyle = els.dpadStyle.value === 'stick' ? 'stick' : 'dpad';
+    saveSettings();
+    applyDpadStyle();
+  });
 }
 
 els.helpClose.addEventListener('click', () => {
@@ -1254,21 +1586,30 @@ function fitScreen() {
   let scale;
 
   if (settings.scale === 'auto') {
+    // Measure against the device body: the bezel wraps the screen, so using its
+    // own width would be circular (it only grows once the screen does).
+    const device = els.screenHost.closest('.device');
+    const bezel = els.screenHost.closest('.screen-bezel');
+    const bezelStyle = bezel ? getComputedStyle(bezel) : null;
+    const deviceStyle = device ? getComputedStyle(device) : null;
+    const padX = bezelStyle ? parseFloat(bezelStyle.paddingLeft) + parseFloat(bezelStyle.paddingRight) : 0;
+    const padY = bezelStyle ? parseFloat(bezelStyle.paddingTop) + parseFloat(bezelStyle.paddingBottom) : 0;
+    const devicePadX = deviceStyle ? parseFloat(deviceStyle.paddingLeft) + parseFloat(deviceStyle.paddingRight) : 0;
+    const deviceW = device ? device.clientWidth : window.innerWidth;
+    const availW = Math.max(160, deviceW - devicePadX - padX - 4);
+
     if (landscape) {
-      // Pads sit either side of a centred screen: reserve their width and use
-      // the full height under the app bar.
-      const availW = Math.max(160, window.innerWidth - 330);
-      const availH = Math.max(144, window.innerHeight - 64 - 16);
+      const availH = Math.max(144, window.innerHeight - 64 - 24);
       scale = Math.floor(Math.min(availW / 160, availH / 144));
     } else {
-      const wrap = els.screenHost.parentElement;
-      const availW = Math.max(160, (wrap ? wrap.clientWidth : window.innerWidth) - 8);
-      const stageTop = els.screenHost.parentElement.getBoundingClientRect().top
-        || els.screenHost.getBoundingClientRect().top || 84;
-      const touchH = els.touch.classList.contains('enabled')
-        ? els.touch.getBoundingClientRect().height + 14
+      const controlsH = els.touch.classList.contains('enabled')
+        ? els.touch.getBoundingClientRect().height + 20
         : 0;
-      const availH = Math.max(144, window.innerHeight - stageTop - 26 - touchH - 12);
+      const deviceRect = device ? device.getBoundingClientRect() : null;
+      const deviceTop = deviceRect ? deviceRect.top : 84;
+      // Reserve: device padding, brand strip, bezel label, HUD line, cartridge.
+      const chromeH = padY + 58;
+      const availH = Math.max(144, window.innerHeight - deviceTop - controlsH - chromeH);
       scale = Math.floor(Math.min(availW / 160, availH / 144));
     }
   } else {
@@ -1279,6 +1620,20 @@ function fitScreen() {
   els.screenHost.style.width = `${160 * scale}px`;
   els.screenHost.style.height = `${144 * scale}px`;
   updatePixelScale();
+
+  // If the whole device still does not fit, shrink the screen until it does.
+  // (Chrome must keep the controls reachable; the screen is what can give.)
+  const device = els.screenHost.closest('.device');
+  if (device && window.innerHeight > 0) {
+    let guard = 0;
+    while (device.getBoundingClientRect().bottom > window.innerHeight && scale > 1 && guard < 8) {
+      scale -= 1;
+      els.screenHost.style.width = `${160 * scale}px`;
+      els.screenHost.style.height = `${144 * scale}px`;
+      guard++;
+    }
+    if (guard > 0) updatePixelScale();
+  }
 }
 
 // The LCD mask needs the real rendered size of one emulated pixel: an integer
@@ -1304,10 +1659,11 @@ function updateTouchVisibility() {
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const narrow = window.innerWidth < 820;
   const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
-  els.hudFps.title = `Game Boy 硬件刷新率 ${GB_FPS.toFixed(2)} fps`;
-  els.touch.classList.toggle('enabled', coarse || narrow || landscapePhone);
-  // The side sheet only exists in the landscape phone layout.
-  if (!landscapePhone) setSideOpen(false);
+  // The on-screen pad is part of the device body, so it is always available;
+  // a mouse can click it just like a finger can.
+  els.hudFps.title = `硬件 ${GB_FPS.toFixed(4)} Hz（显示取整）`;
+  els.touch.classList.add('enabled');
+  if (landscapePhone) setSideOpen(false);
   fitScreen();
 }
 
@@ -1321,6 +1677,18 @@ if (window.screen && window.screen.orientation && window.screen.orientation.addE
 async function boot() {
   loadSettings();
   applyUiTheme();
+
+  // Restore a previously stored custom boot ROM before any cartridge is mounted.
+  try {
+    const stored = await idbGet('bootrom', 'current');
+    if (stored && stored.bytes) {
+      applyBootRom(new Uint8Array(stored.bytes), stored.name || 'boot ROM');
+    } else {
+      updateBootRomStatus();
+    }
+  } catch {
+    updateBootRomStatus();
+  }
 
   if (md) {
     try { md.setColorScheme('#9bbc0f'); } catch (err) { console.warn('配色方案不可用：', err); }
@@ -1336,6 +1704,8 @@ async function boot() {
   els.turbo.checked = settings.turbo;
   els.lcdGrid.checked = settings.lcdGrid;
   els.screenHost.classList.toggle('lcd-grid', settings.lcdGrid);
+  if (els.dpadStyle) els.dpadStyle.value = settings.dpadStyle === 'stick' ? 'stick' : 'dpad';
+  applyDpadStyle();
 
   bindings = normalizeBindings(settings.bindings);
   settings.bindings = bindings;
