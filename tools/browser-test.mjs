@@ -181,6 +181,7 @@ async function main() {
   await cdp.send('Runtime.enable');
   await cdp.send('Log.enable');
   await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
 
   const badUrls = [];
   cdp.on('Network.responseReceived', (params) => {

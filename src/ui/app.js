@@ -187,6 +187,7 @@ const els = {
   hudFps: el('hud-fps'),
   touch: el('touch-controls'),
   dpad: el('dpad'),
+  padRight: document.querySelector('.pad-right'),
   stick: el('stick'),
   stickBase: el('stick-base'),
   stickKnob: el('stick-knob'),
@@ -245,7 +246,10 @@ const els = {
 
 // ---------------------------------------------------------------- settings
 const SETTINGS_KEY = 'gbweb.settings.v1.v2';
-const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 560px)';
+// Must match the CSS media query that switches to the GBA-style layout.
+const LANDSCAPE_QUERY = '(orientation: landscape)';
+// Phones held sideways: the tighter spacing rules kick in below this height.
+const LANDSCAPE_PHONE_QUERY = '(orientation: landscape) and (max-height: 460px)';
 const settings = {
   model: 'auto',     // auto | dmg | mgb | sgb | cgb | agb
   uiTheme: 'auto',   // light | dark | auto
@@ -1582,7 +1586,7 @@ async function refreshRecent() {
 
 // ---------------------------------------------------------------- scale
 function fitScreen() {
-  const landscape = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+  const landscape = window.matchMedia(LANDSCAPE_QUERY).matches;
   let scale;
 
   if (settings.scale === 'auto') {
@@ -1596,11 +1600,20 @@ function fitScreen() {
     const padY = bezelStyle ? parseFloat(bezelStyle.paddingTop) + parseFloat(bezelStyle.paddingBottom) : 0;
     const devicePadX = deviceStyle ? parseFloat(deviceStyle.paddingLeft) + parseFloat(deviceStyle.paddingRight) : 0;
     const deviceW = device ? device.clientWidth : window.innerWidth;
-    const availW = Math.max(160, deviceW - devicePadX - padX - 4);
+    const availW = Math.max(160, deviceW - devicePadX - padX - 1);
 
     if (landscape) {
-      const availH = Math.max(144, window.innerHeight - 64 - 24);
-      scale = Math.floor(Math.min(availW / 160, availH / 144));
+      // GBA-style: controls sit either side, so reserve their width and let the
+      // screen take as much height as the body allows (it is the limiting edge).
+      const controlsW = els.touch.classList.contains('enabled')
+        ? Math.max(150, (els.dpad ? els.dpad.getBoundingClientRect().width : 150))
+          + Math.max(130, (els.padRight ? els.padRight.getBoundingClientRect().width : 130))
+        : 0;
+      // Leave only a small gutter; the bezel padding is 8px each side.
+      // Reserve the app bar (64) plus the device's own vertical padding.
+      const availHDim = Math.max(144, window.innerHeight - 64 - 16);
+      const availWDim = Math.max(160, window.innerWidth - controlsW - 52);
+      scale = Math.floor(Math.min(availWDim / 160, availHDim / 144));
     } else {
       const controlsH = els.touch.classList.contains('enabled')
         ? els.touch.getBoundingClientRect().height + 20
@@ -1621,12 +1634,13 @@ function fitScreen() {
   els.screenHost.style.height = `${144 * scale}px`;
   updatePixelScale();
 
-  // If the whole device still does not fit, shrink the screen until it does.
-  // (Chrome must keep the controls reachable; the screen is what can give.)
+  // Safety net for both orientations: if the body still overflows the viewport,
+  // step the scale down. The page is top-aligned in landscape and column-stacked
+  // in portrait, so "bottom past the viewport" means real overflow either way.
   const device = els.screenHost.closest('.device');
   if (device && window.innerHeight > 0) {
     let guard = 0;
-    while (device.getBoundingClientRect().bottom > window.innerHeight && scale > 1 && guard < 8) {
+    while (device.getBoundingClientRect().bottom > window.innerHeight - 2 && scale > 1 && guard < 8) {
       scale -= 1;
       els.screenHost.style.width = `${160 * scale}px`;
       els.screenHost.style.height = `${144 * scale}px`;
