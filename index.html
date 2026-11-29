@@ -18,6 +18,7 @@
   <mdui-icon name="sports_esports" class="app-bar-icon"></mdui-icon>
   <mdui-top-app-bar-title>Game Boy</mdui-top-app-bar-title>
   <div class="app-bar-spacer"></div>
+  <mdui-button-icon id="btn-pad" icon="gamepad" aria-label="屏幕按键开关"></mdui-button-icon>
   <mdui-button-icon id="btn-theme" icon="brightness_auto" aria-label="切换深浅色"></mdui-button-icon>
   <mdui-button-icon id="btn-settings" icon="settings" aria-label="设置"></mdui-button-icon>
   <mdui-button-icon id="btn-fullscreen" icon="fullscreen" aria-label="全屏"></mdui-button-icon>
@@ -244,6 +245,10 @@
           <span>A/B 反转（Nintendo 布局会自动识别）</span>
         </label>
       </div>
+      <label class="switch-row">
+        <mdui-switch id="pad-switch"></mdui-switch>
+        <span>显示屏幕按键（关掉后只用键盘）</span>
+      </label>
       <div class="field">
         <span class="field-label">Boot ROM</span>
         <mdui-select id="bootrom-mode" value="auto">

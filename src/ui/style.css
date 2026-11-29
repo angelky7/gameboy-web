@@ -394,13 +394,23 @@ mdui-top-app-bar {
 
 .screen-host {
   position: relative;
-  width: 480px;
-  height: 432px;
+  /* Start at 1x: fitScreen() sets the real size, but the first paint happens
+     before the module's awaits finish. Starting small avoids a flash of an
+     oversized screen on phones. */
+  width: 160px;
+  height: 144px;
   background: var(--screen-bezel);
   border-radius: 4px;
   overflow: hidden;
   /* Rendered size of one emulated pixel; kept in sync by fitScreen(). */
-  --gb-pixel-scale: 3px;
+  --gb-pixel-scale: 1px;
+}
+
+/* Hide the canvas until the size is final, so nothing is drawn at the wrong
+   scale for a frame. */
+.screen-host:not(.sized) #screen,
+.screen-host:not(.sized) .drop-overlay {
+  visibility: hidden;
 }
 
 #screen {
@@ -996,7 +1006,37 @@ body.side-open .side-backdrop {
   font-size: var(--mdui-typescale-body-small-size);
 }
 
-/* ---------- fullscreen ---------- */
+/* Keyboard-only mode: the buttons stay on screen (they are part of the console)
+   but stop accepting pointer input. */
+.device.keyboard .touch-controls {
+  pointer-events: none;
+}
+
+.device.keyboard .dp,
+.device.keyboard .face-btn,
+.device.keyboard .pill-btn {
+  cursor: default;
+}
+
+/* ---------- fullscreen: the whole console ---------- */
+.device:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  border-radius: 0;
+  box-sizing: border-box;
+  /* Keep the device's own layout (portrait column / landscape grid); it fills
+     the viewport and fitScreen() scales the LCD to whatever room is left. */
+  justify-content: center;
+  align-content: center;
+  padding: 12px 16px;
+}
+
+.device:fullscreen .screen-bezel {
+  border-radius: 8px;
+}
+
+/* Fallback if an older browser refuses to fullscreen the body element. */
 .screen-host:fullscreen {
   width: 100vw;
   height: 100vh;
@@ -1011,6 +1051,13 @@ body.side-open .side-backdrop {
   height: 100%;
   max-width: 100%;
   aspect-ratio: 160 / 144;
+}
+
+/* The pad toggle only matters on pointer-and-keyboard machines. */
+@media (pointer: coarse) {
+  #btn-pad {
+    display: none;
+  }
 }
 
 /* ---------- portrait: Game Boy proportions ---------- */
@@ -1159,8 +1206,12 @@ body.side-open .side-backdrop {
   }
 
   /* Let the controls become grid items of .device directly.
-     This must also beat `.touch-controls.enabled { display: flex }`. */
-  .touch-controls,
+     Hidden by default; only `display: contents` when the pad is enabled — the
+     bare `display: contents` would otherwise override the off state. */
+  .touch-controls {
+    display: none;
+  }
+
   .touch-controls.enabled {
     display: contents;
   }

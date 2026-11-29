@@ -212,6 +212,8 @@ const els = {
   btnImportSav: el('btn-import-sav'),
   btnScreenshot: el('btn-screenshot'),
   btnFullscreen: el('btn-fullscreen'),
+  btnPad: el('btn-pad'),
+  padSwitch: el('pad-switch'),
   btnHelp: el('btn-help'),
   btnSettings: el('btn-settings'),
   settingsDialog: el('settings-dialog'),
@@ -261,6 +263,7 @@ const settings = {
   bindings: null,    // filled by normalizeBindings()
   gamepadSwap: false,
   dpadStyle: 'dpad', // dpad | stick
+  showPad: 'auto',   // auto | on | off
 };
 
 function loadSettings() {
@@ -1337,10 +1340,57 @@ els.muteSwitch.addEventListener('change', () => {
 
 els.btnFullscreen.addEventListener('click', async () => {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await els.screenHost.requestFullscreen();
+    if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+    // Fullscreen the whole console, not just the LCD: the user wants the device.
+    const target = document.getElementById('device') || els.screenHost;
+    await target.requestFullscreen();
   } catch { toast('该浏览器不允许全屏'); }
 });
+
+// On-screen pad behaviour:
+//   'on'   -> buttons work with mouse/finger
+//   'off'  -> keyboard only; buttons stay visible (they are part of the console)
+//             but ignore pointer input
+//   'auto' -> keyboard-only on a desktop (fine pointer, wide window), interactive
+//             everywhere else
+// The buttons are never removed: a Game Boy without them looks broken.
+function resolveKeyboardMode() {
+  if (settings.showPad === 'on') return false;
+  if (settings.showPad === 'off') return true;
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const narrow = window.innerWidth < 820;
+  const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+  return !(coarse || narrow || landscapePhone);
+}
+
+function applyShowPad() {
+  const keyboardMode = resolveKeyboardMode();
+  const device = document.getElementById('device');
+  if (device) device.classList.toggle('keyboard', keyboardMode);
+  els.touch.classList.add('enabled');
+  if (els.padSwitch) els.padSwitch.checked = !keyboardMode;
+  if (els.btnPad) {
+    els.btnPad.setAttribute('icon', keyboardMode ? 'keyboard' : 'gamepad');
+    els.btnPad.setAttribute('aria-label', keyboardMode ? '启用屏幕按键' : '只用键盘（按键仍显示）');
+  }
+}
+
+function toggleShowPad() {
+  settings.showPad = resolveKeyboardMode() ? 'on' : 'off';
+  saveSettings();
+  applyShowPad();
+  fitScreen();
+}
+
+if (els.btnPad) els.btnPad.addEventListener('click', toggleShowPad);
+if (els.padSwitch) {
+  els.padSwitch.addEventListener('change', () => {
+    settings.showPad = els.padSwitch.checked ? 'on' : 'off';
+    saveSettings();
+    applyShowPad();
+    fitScreen();
+  });
+}
 
 els.btnTheme.addEventListener('click', () => {
   const order = ['light', 'dark', 'auto'];
@@ -1613,6 +1663,9 @@ async function refreshRecent() {
 // ---------------------------------------------------------------- scale
 function fitScreen() {
   const landscape = window.matchMedia(LANDSCAPE_QUERY).matches;
+  // In fullscreen there is no app bar and the device *is* the viewport, so the
+  // usual reserves do not apply.
+  const fullscreen = !!document.fullscreenElement;
   let scale;
 
   if (settings.scale === 'auto') {
@@ -1626,7 +1679,18 @@ function fitScreen() {
     const padY = bezelStyle ? parseFloat(bezelStyle.paddingTop) + parseFloat(bezelStyle.paddingBottom) : 0;
     const devicePadX = deviceStyle ? parseFloat(deviceStyle.paddingLeft) + parseFloat(deviceStyle.paddingRight) : 0;
     const deviceW = device ? device.clientWidth : window.innerWidth;
-    const availW = Math.max(160, deviceW - devicePadX - padX - 1);
+    const stage = document.querySelector('.stage');
+    const stageW = stage ? stage.clientWidth : window.innerWidth;
+    const padShown = els.touch.classList.contains('enabled');
+    // With the pad hidden the body hugs the screen, so its own width is a
+    // circular measure; budget against the stage instead.
+    const NPAD_GUTTER = 40;
+    const availW = Math.max(160,
+      !padShown
+        ? stageW - NPAD_GUTTER
+        : landscape
+          ? stageW - NPAD_GUTTER
+          : deviceW - devicePadX - padX - 1);
 
     if (landscape) {
       // GBA-style: controls sit either side, so reserve their width and let the
@@ -1635,19 +1699,19 @@ function fitScreen() {
         ? Math.max(150, (els.dpad ? els.dpad.getBoundingClientRect().width : 150))
           + Math.max(130, (els.padRight ? els.padRight.getBoundingClientRect().width : 130))
         : 0;
-      // Leave only a small gutter; the bezel padding is 8px each side.
-      // Reserve the app bar (64) plus the device's own vertical padding.
-      const availHDim = Math.max(144, window.innerHeight - 64 - 16);
-      const availWDim = Math.max(160, window.innerWidth - controlsW - 52);
+      // Fullscreen has no app bar to reserve.
+      const chromeH = fullscreen ? 28 : 64 + 16;
+      const availHDim = Math.max(144, window.innerHeight - chromeH);
+      const availWDim = Math.max(160, stageW - controlsW - (fullscreen ? 24 : 52));
       scale = Math.floor(Math.min(availWDim / 160, availHDim / 144));
     } else {
       const controlsH = els.touch.classList.contains('enabled')
         ? els.touch.getBoundingClientRect().height + 20
         : 0;
       const deviceRect = device ? device.getBoundingClientRect() : null;
-      const deviceTop = deviceRect ? deviceRect.top : 84;
+      const deviceTop = fullscreen ? 0 : (deviceRect ? deviceRect.top : 84);
       // Reserve: device padding, brand strip, bezel label, HUD line, cartridge.
-      const chromeH = padY + 58;
+      const chromeH = padY + (fullscreen ? 24 : 58);
       const availH = Math.max(144, window.innerHeight - deviceTop - controlsH - chromeH);
       scale = Math.floor(Math.min(availW / 160, availH / 144));
     }
@@ -1659,11 +1723,13 @@ function fitScreen() {
   els.screenHost.style.width = `${160 * scale}px`;
   els.screenHost.style.height = `${144 * scale}px`;
   updatePixelScale();
+  // Reveal the canvas only now that the size is final.
+  els.screenHost.classList.add('sized');
 
   // Safety net for both orientations: if the body still overflows the viewport,
-  // step the scale down. The page is top-aligned in landscape and column-stacked
-  // in portrait, so "bottom past the viewport" means real overflow either way.
-  const device = els.screenHost.closest('.device');
+  // step the scale down. Skipped in fullscreen, where the body deliberately
+  // fills the viewport and would otherwise be seen as overflowing.
+  const device = fullscreen ? null : els.screenHost.closest('.device');
   if (device && window.innerHeight > 0) {
     let guard = 0;
     while (device.getBoundingClientRect().bottom > window.innerHeight - 2 && scale > 1 && guard < 8) {
@@ -1686,7 +1752,16 @@ function updatePixelScale() {
 }
 
 document.addEventListener('fullscreenchange', () => {
-  requestAnimationFrame(updatePixelScale);
+  // Entering/leaving fullscreen changes the usable area and may flip the
+  // orientation rules, so re-run the layout after the change settles.
+  requestAnimationFrame(() => {
+    updateTouchVisibility();
+    updatePixelScale();
+  });
+  setTimeout(() => {
+    updateTouchVisibility();
+    updatePixelScale();
+  }, 220);
 });
 
 function setSideOpen(open) {
@@ -1694,16 +1769,10 @@ function setSideOpen(open) {
 }
 
 function updateTouchVisibility() {
-  // Base this on the primary pointer and the layout, not on "the device can
-  // touch" — a touchscreen laptop with a mouse should keep the desktop layout.
-  const coarse = window.matchMedia('(pointer: coarse)').matches;
-  const narrow = window.innerWidth < 820;
-  const landscapePhone = window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
-  // The on-screen pad is part of the device body, so it is always available;
-  // a mouse can click it just like a finger can.
+  // The pad follows the pointer/layout unless the user pinned it on or off.
   els.hudFps.title = `硬件 ${GB_FPS.toFixed(4)} Hz（显示取整）`;
-  els.touch.classList.add('enabled');
-  if (landscapePhone) setSideOpen(false);
+  applyShowPad();
+  if (window.matchMedia(LANDSCAPE_PHONE_QUERY).matches) setSideOpen(false);
   fitScreen();
 }
 
@@ -1785,4 +1854,7 @@ async function boot() {
   });
 }
 
+// Lay out before the first paint: boot() awaits storage, and waiting that long
+// would show the screen at its default size for a frame.
+updateTouchVisibility();
 boot();
