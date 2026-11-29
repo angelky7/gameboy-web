@@ -618,8 +618,9 @@ mdui-top-app-bar {
 }
 
 .face-btn:active {
+  /* Only the colour changes on press: the label stays perfectly upright and the
+     A/B geometry never shifts. */
   background: radial-gradient(circle at 34% 28%, #b32f45, #851026 68%, #5a081c);
-  transform: translateY(calc(var(--face-shift, 0px) + 1px));
 }
 
 /* The diagonal: B drops, A rises. */
@@ -1046,7 +1047,10 @@ body.side-open .side-backdrop {
   }
 
   .touch-controls {
-    align-items: flex-end;
+    /* Centre the two control clusters on the same horizontal line, so the
+       midpoint between the A and B circle centres sits at the d-pad/stick
+       centre height. (flex-end used to leave A/B ~50px too low.) */
+    align-items: center;
     gap: 10px;
     /* Classic Game Boy arrangement: d-pad left, A/B right,
        SELECT/START centred on their own row below both. */
