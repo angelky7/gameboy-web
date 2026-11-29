@@ -27,9 +27,14 @@ body {
 
 /* ---------- top app bar ---------- */
 .app-bar-icon {
-  margin-left: 16px;
-  margin-right: 4px;
+  /* Centre the glyph on the bar's optical middle instead of the line box top. */
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  margin-left: 2px;
+  margin-right: 2px;
   font-size: 26px;
+  line-height: 1;
   color: rgb(var(--mdui-color-primary));
 }
 
@@ -38,8 +43,9 @@ body {
 }
 
 mdui-top-app-bar {
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  /* Keep the leading button off the screen edge, and honour notches. */
+  padding-left: max(6px, env(safe-area-inset-left));
+  padding-right: max(6px, env(safe-area-inset-right));
 }
 
 /* The side sheet is a drawer now, so the trigger is always visible. */
@@ -1029,7 +1035,8 @@ body.side-open .side-backdrop {
   }
 
   .screen-bezel {
-    width: 100%;
+    /* Hug the LCD: the dark panel should be only a few pixels wider. */
+    width: max-content;
     box-sizing: border-box;
     padding: 8px 8px 4px;
   }
@@ -1090,6 +1097,7 @@ body.side-open .side-backdrop {
 
   .screen-bezel {
     padding: 4px 4px 3px;
+    width: max-content;
   }
 }
 
